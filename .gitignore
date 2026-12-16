@@ -1,0 +1,11 @@
+*.iml
+.gradle/
+local.properties
+build/
+.idea/
+app/src/main/cpp/mgba/
+*.apk
+# Signing secrets: NEVER commit these
+*.jks
+*.keystore
+keystore.properties

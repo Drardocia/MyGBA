@@ -1,0 +1,99 @@
+package app.freegba
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.view.KeyEvent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** One persisted, Compose-observable setting. */
+class Pref<T : Any>(val key: String, val def: T) {
+    var value by mutableStateOf(def)
+        private set
+
+    @Suppress("UNCHECKED_CAST")
+    fun load(sp: SharedPreferences) {
+        value = when (def) {
+            is Int -> sp.getInt(key, def) as T
+            is Boolean -> sp.getBoolean(key, def) as T
+            is Float -> sp.getFloat(key, def) as T
+            is String -> (sp.getString(key, def) ?: def) as T
+            else -> def
+        }
+    }
+
+    fun set(v: T) { value = v; Settings.write(key, v) }
+    fun reset() { set(def) }
+}
+
+/** GBA buttons plus the fast-forward hotkey, each rebindable. */
+enum class Action(val label: String, val bit: Int, val defaultKey: Int) {
+    A("A", 0, KeyEvent.KEYCODE_BUTTON_A),
+    B("B", 1, KeyEvent.KEYCODE_BUTTON_B),
+    SELECT("Select", 2, KeyEvent.KEYCODE_BUTTON_SELECT),
+    START("Start", 3, KeyEvent.KEYCODE_BUTTON_START),
+    RIGHT("D-pad Right", 4, KeyEvent.KEYCODE_DPAD_RIGHT),
+    LEFT("D-pad Left", 5, KeyEvent.KEYCODE_DPAD_LEFT),
+    UP("D-pad Up", 6, KeyEvent.KEYCODE_DPAD_UP),
+    DOWN("D-pad Down", 7, KeyEvent.KEYCODE_DPAD_DOWN),
+    R("R shoulder", 8, KeyEvent.KEYCODE_BUTTON_R1),
+    L("L shoulder", 9, KeyEvent.KEYCODE_BUTTON_L1),
+    FF("Fast-forward", -1, KeyEvent.KEYCODE_BUTTON_R2),
+}
+
+object Settings {
+    private lateinit var sp: SharedPreferences
+
+    // Video
+    val scaleMode = Pref("v_scale", 0)            // 0 fit (3:2), 1 integer, 2 stretch
+    val smooth = Pref("v_smooth", false)          // false = sharp pixels, true = bilinear
+    val showFps = Pref("v_fps", false)
+    // Audio
+    val volume = Pref("a_volume", 100)            // percent
+    val mute = Pref("a_mute", false)
+    val latencyMs = Pref("a_latency", 100)
+    val ffAudio = Pref("a_ff", 0)                 // 0 pitch-preserved, 1 muted while fast-forwarding
+    // Input
+    val haptics = Pref("i_haptics", true)
+    val keyMap: Map<Action, Pref<Int>> = Action.values().associateWith { Pref("k_${it.name}", it.defaultKey) }
+    // Layouts
+    val showControls = Pref("l_show", true)
+    val controlScale = Pref("l_scale", 1.0f)
+    val controlAlpha = Pref("l_alpha", 0.55f)
+    val leftHanded = Pref("l_left", false)
+    // Misc
+    val autoSave = Pref("m_autosave", true)
+    val autoLoad = Pref("m_autoload", true)
+    val keepScreenOn = Pref("m_screen", true)
+    val ffSpeed = Pref("m_ffspeed", 4)            // 2, 4, 8 or 16
+    val ffHold = Pref("m_ffhold", false)          // false = toggle, true = hold
+    // Advanced
+    val idleMode = Pref("x_idle", 1)              // 0 ignore, 1 remove, 2 detect
+    val skipRenderFF = Pref("x_skip", true)
+    val allowOpposing = Pref("x_opposing", false)
+
+    private val all: List<Pref<*>> = listOf(
+        scaleMode, smooth, showFps, volume, mute, latencyMs, ffAudio, haptics,
+        showControls, controlScale, controlAlpha, leftHanded,
+        autoSave, autoLoad, keepScreenOn, ffSpeed, ffHold, idleMode, skipRenderFF, allowOpposing,
+    ) + keyMap.values
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences("freegba", Context.MODE_PRIVATE)
+        all.forEach { it.load(sp) }
+    }
+
+    fun write(key: String, v: Any) {
+        val e = sp.edit()
+        when (v) {
+            is Int -> e.putInt(key, v)
+            is Boolean -> e.putBoolean(key, v)
+            is Float -> e.putFloat(key, v)
+            is String -> e.putString(key, v)
+        }
+        e.apply()
+    }
+
+    fun resetAll() { all.forEach { it.reset() } }
+}
