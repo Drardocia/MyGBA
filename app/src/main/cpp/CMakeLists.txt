@@ -21,6 +21,6 @@ set(DISABLE_FRONTENDS ON CACHE BOOL "" FORCE)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_subdirectory(${MGBA_DIR} mgba EXCLUDE_FROM_ALL)
 
-add_library(freegba SHARED native_bridge.cpp)
+add_library(freegba SHARED native_bridge.cpp emu_core.cpp)
 target_include_directories(freegba PRIVATE ${MGBA_DIR}/include ${MGBA_DIR}/src ${CMAKE_CURRENT_BINARY_DIR}/mgba/include)
 target_link_libraries(freegba mgba log android z)

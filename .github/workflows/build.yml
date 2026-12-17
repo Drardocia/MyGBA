@@ -15,7 +15,6 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
       - run: chmod +x gradlew setup_mgba.sh && ./setup_mgba.sh
-      
       # ubuntu-latest already ships the Android SDK, so we only add the NDK and CMake we need.
       - name: Install NDK and CMake
         run: |
@@ -41,16 +40,16 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
-      - run: mv app/build/outputs/apk/release/*.apk FreeGBA-${{ github.run_number }}.apk
+      - run: mv app/build/outputs/apk/release/*.apk MyGBA-${{ github.run_number }}.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: FreeGBA-apk
-          path: FreeGBA-*.apk
+          name: MyGBA-apk
+          path: MyGBA-*.apk
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: MyGBA v0.1.${{ github.run_number }}
+          tag_name: v1.1.${{ github.run_number }}
+          name: MyGBA v1.1.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
-          files: FreeGBA-*.apk
+          files: MyGBA-*.apk

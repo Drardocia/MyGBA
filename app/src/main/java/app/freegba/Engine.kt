@@ -1,24 +1,33 @@
 package app.freegba
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.opengl.GLSurfaceView
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Owns the emulation thread. The AudioTrack's blocking write is the clock, so video and game speed
  * follow the audio. At Nx fast-forward the core runs N frames per tick and the native time-stretcher
  * squeezes the N frames of audio into one tick of normal-pitch audio.
+ *
+ * Battery: while paused (menu / app in background) the thread sleeps on a lock (no polling) and the
+ * audio device is released completely.
  */
 object Engine {
     private const val RATE = 48000
@@ -40,18 +49,26 @@ object Engine {
     @Volatile private var paused = false
     private var thread: Thread? = null
     private val tasks = ConcurrentLinkedQueue<() -> Unit>()
+    private val lk = ReentrantLock()
+    private val cond = lk.newCondition()
+    private val thumbBuf: ByteBuffer = ByteBuffer.allocateDirect(240 * 160 * 4).order(ByteOrder.nativeOrder())
+
     var gameId: String? = null
         private set
 
     fun init(c: Context) { ctx = c.applicationContext }
 
     private fun dir(name: String) = File(ctx.filesDir, name).apply { mkdirs() }
+    /** Cached copies of games played from the ROM folder (safe to delete; re-copied on demand). */
     val romsDir get() = dir("roms")
+    /** Games added with "Open a single file" (kept until the user removes them). */
+    val importsDir get() = dir("imports")
     private val savesDir get() = dir("saves")
     private val statesDir get() = dir("states")
     private val cheatsDir get() = dir("cheats")
 
     fun stateFile(id: String, slot: Int) = File(statesDir, "$id.ss$slot")
+    fun thumbFile(id: String, slot: Int) = File(statesDir, "$id.ss$slot.jpg")
     fun hasState(slot: Int): Boolean = gameId?.let { stateFile(it, slot).exists() } ?: false
     private fun cheatFile(id: String) = File(cheatsDir, "$id.json")
 
@@ -80,7 +97,8 @@ object Engine {
 
     // ---- lifecycle ----
     fun pause() { paused = true }
-    fun resume() { paused = false }
+    fun resume() { paused = false; wake() }
+    private fun wake() = lk.withLock { cond.signalAll() }
 
     @Synchronized fun load(rom: File): Boolean {
         if (loaded) closeGame() else stopThread()
@@ -97,7 +115,7 @@ object Engine {
             val f = stateFile(id, 0)
             if (f.exists()) NativeBridge.nativeLoadState(f.path)
         }
-        rom.setLastModified(System.currentTimeMillis())
+        RomRepo.markPlayed(id)
         paused = false
         startThread()
         return true
@@ -106,7 +124,7 @@ object Engine {
     @Synchronized fun closeGame() {
         if (!loaded) return
         stopThread()
-        if (Settings.autoSave.value) gameId?.let { NativeBridge.nativeSaveState(stateFile(it, 0).path) }
+        if (Settings.autoSave.value) gameId?.let { saveStateNow(it, 0) }
         NativeBridge.nativeUnload()
         loaded = false
         gameId = null
@@ -116,17 +134,28 @@ object Engine {
     fun autoSaveNow() {
         if (!loaded || !Settings.autoSave.value) return
         val id = gameId ?: return
-        post { NativeBridge.nativeSaveState(stateFile(id, 0).path) }
+        post { saveStateNow(id, 0) }
     }
 
-    fun post(task: () -> Unit) { tasks.add(task) }
+    fun post(task: () -> Unit) { tasks.add(task); wake() }
+
+    /** Saves the state plus a small screenshot used by the slot picker and the home screen. */
+    private fun saveStateNow(id: String, slot: Int): Boolean {
+        val ok = NativeBridge.nativeSaveState(stateFile(id, slot).path)
+        if (ok) try {
+            NativeBridge.nativeCopyFrame(thumbBuf)
+            thumbBuf.rewind()
+            val bmp = Bitmap.createBitmap(240, 160, Bitmap.Config.ARGB_8888)
+            bmp.copyPixelsFromBuffer(thumbBuf)
+            thumbFile(id, slot).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            bmp.recycle()
+        } catch (e: Exception) { /* thumbnail is optional */ }
+        return ok
+    }
 
     fun saveState(slot: Int) {
         val id = gameId ?: return
-        runOnEngine {
-            val ok = NativeBridge.nativeSaveState(stateFile(id, slot).path)
-            toast(if (ok) "Saved to slot $slot" else "Save failed")
-        }
+        runOnEngine { toast(if (saveStateNow(id, slot)) "Saved to slot $slot" else "Save failed") }
     }
 
     fun loadState(slot: Int) {
@@ -134,7 +163,7 @@ object Engine {
         runOnEngine {
             val f = stateFile(id, slot)
             val ok = f.exists() && NativeBridge.nativeLoadState(f.path)
-            toast(if (ok) "Loaded slot $slot" else "No state in slot $slot")
+            toast(if (ok) (if (slot == 0) "Auto-save loaded" else "Loaded slot $slot") else "No state in slot $slot")
         }
     }
 
@@ -154,19 +183,17 @@ object Engine {
         list.forEach { NativeBridge.nativeAddCheat(it.name, it.code, it.enabled) }
     }
 
-    // Runs now if the thread is stopped (e.g. paused menus still drain the queue, so this is safe either way).
-    private fun runOnEngine(task: () -> Unit) {
-        if (running) post(task) else task()
-    }
+    private fun runOnEngine(task: () -> Unit) { if (running) post(task) else task() }
 
     // ---- thread ----
     private fun startThread() {
         running = true
-        thread = Thread(::loop, "emulator").also { it.priority = Thread.MAX_PRIORITY; it.start() }
+        thread = Thread(::loop, "emulator").also { it.start() }
     }
 
     private fun stopThread() {
         running = false
+        wake()
         thread?.join(3000)
         thread = null
         tasks.clear()
@@ -174,7 +201,14 @@ object Engine {
 
     private fun buildTrack(): AudioTrack {
         val minBuf = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
-        val bytes = maxOf(minBuf, RATE * 4 * Settings.latencyMs.value / 1000)
+        val ms = Settings.latencyMs.value
+        val bytes = maxOf(minBuf, RATE * 4 * ms / 1000)
+        // Low latency = fast mixer (more power); Battery saver = deep buffer, fewer wake-ups.
+        val mode = when {
+            ms <= 60 -> AudioTrack.PERFORMANCE_MODE_LOW_LATENCY
+            ms >= 200 -> AudioTrack.PERFORMANCE_MODE_POWER_SAVING
+            else -> AudioTrack.PERFORMANCE_MODE_NONE
+        }
         return AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -188,45 +222,67 @@ object Engine {
             )
             .setBufferSizeInBytes(bytes)
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            .setPerformanceMode(mode)
             .build()
     }
 
     private fun loop() {
-        val track = try { buildTrack() } catch (e: Exception) { null }
-        val audioOk = track != null && track.state == AudioTrack.STATE_INITIALIZED
-        var playing = false
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+        var track: AudioTrack? = null
+        var audioFailed = false
         val out = ShortArray(65536)
         var lastVol = -1
         var windowStart = System.nanoTime()
         var emulated = 0
 
-        while (running) {
-            while (true) { (tasks.poll() ?: break).invoke() }
-
-            if (paused) {
-                if (playing) { track?.pause(); track?.flush(); playing = false }
-                Thread.sleep(16)
-                continue
-            }
-            if (!playing && audioOk) { track!!.play(); playing = true }
-
-            val vol = if (Settings.mute.value) 0 else Settings.volume.value
-            if (vol != lastVol) { NativeBridge.nativeSetVolume(vol); lastVol = vol }
-
-            val n = speedN
-            val got = NativeBridge.nativeStep(n, keys, out, Settings.ffAudio.value, Settings.skipRenderFF.value)
-            glView?.requestRender()
-            emulated += n
-
-            if (got > 0 && audioOk) track!!.write(out, 0, got * 2, AudioTrack.WRITE_BLOCKING)
-            else if (!audioOk) Thread.sleep(16)  // no audio device: fall back to a coarse timer
-
-            val now = System.nanoTime()
-            if (now - windowStart >= 1_000_000_000L) {
-                fps = emulated; emulated = 0; windowStart = now
-            }
+        fun releaseTrack() {
+            track?.let { t -> runCatching { t.pause(); t.flush(); t.stop() }; t.release() }
+            track = null
         }
-        track?.let { runCatching { it.stop() }; it.release() }
+
+        try {
+            while (running) {
+                while (true) { (tasks.poll() ?: break).invoke() }
+
+                if (paused) {
+                    releaseTrack()
+                    lk.withLock { while (paused && running && tasks.isEmpty()) cond.await() }
+                    windowStart = System.nanoTime(); emulated = 0
+                    continue
+                }
+
+                if (track == null && !audioFailed) {
+                    track = try {
+                        val t = buildTrack()
+                        if (t.state != AudioTrack.STATE_INITIALIZED) { t.release(); null } else { t.play(); t }
+                    } catch (e: Exception) { null }
+                    if (track == null) audioFailed = true
+                }
+
+                val vol = if (Settings.mute.value) 0 else Settings.volume.value
+                if (vol != lastVol) { NativeBridge.nativeSetVolume(vol); lastVol = vol }
+
+                val n = speedN
+                val got = NativeBridge.nativeStep(n, keys, out, Settings.ffAudio.value, Settings.skipRenderFF.value)
+                if (got < 0) { Thread.sleep(50); continue }
+                glView?.requestRender()
+                emulated += n
+
+                val t = track
+                if (t != null) {
+                    if (got > 0) {
+                        val w = t.write(out, 0, got * 2, AudioTrack.WRITE_BLOCKING)
+                        if (w < 0) releaseTrack()   // device went away: rebuild next tick
+                    }
+                } else {
+                    Thread.sleep(16)                // no audio device: coarse timer keeps the speed sane
+                }
+
+                val now = System.nanoTime()
+                if (now - windowStart >= 1_000_000_000L) { fps = emulated; emulated = 0; windowStart = now }
+            }
+        } finally {
+            releaseTrack()
+        }
     }
 }

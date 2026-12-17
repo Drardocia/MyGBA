@@ -69,15 +69,12 @@ private class GbaRenderer : GLSurfaceView.Renderer {
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, filter)
         GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, 240, 160, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, frame)
 
-        // Destination rectangle
+        // The view itself is sized/stretched by the layout editor, so by default we fill it completely.
         var w = sw; var h = sh
-        when (Settings.scaleMode.value) {
-            2 -> {}  // stretch
-            else -> {
-                var scale = minOf(sw / 240f, sh / 160f)
-                if (Settings.scaleMode.value == 1 && scale >= 1f) scale = Math.floor(scale.toDouble()).toFloat()
-                w = (240 * scale).toInt(); h = (160 * scale).toInt()
-            }
+        if (Settings.scaleMode.value == 1) {          // integer scaling: sharpest, centred inside the view
+            var scale = minOf(sw / 240f, sh / 160f)
+            if (scale >= 1f) scale = Math.floor(scale.toDouble()).toFloat()
+            w = (240 * scale).toInt(); h = (160 * scale).toInt()
         }
         GLES20.glViewport((sw - w) / 2, (sh - h) / 2, w, h)
 

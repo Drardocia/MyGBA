@@ -1,16 +1,18 @@
-# FreeGBA
+# MyGBA
 
 A free Game Boy Advance emulator for Android. Powered by [mGBA](https://mgba.io) (MPL-2.0). Costs $0 to build and run.
 Plan: `docs/PLAN.md`. Beginner setup, signing key and updates: **`docs/GUIDE.md`**.
 
 ## Features
-- **Load**: pick a `.gba` file (no storage permission needed); recent-games list; load-state from 9 slots + auto slot.
+- **Load**: pick your ROM folder once and every `.gba` in it is listed (search, recents, continue-playing card); or open a single file. No storage permission needed.
 - **Save**: in-game (battery) saves are automatic; save-state to 9 slots; optional auto-save/auto-load on exit/start.
 - **Fast-forward**: 2x / 4x / 8x / 16x, toggle or hold, on-screen button, menu, or controller hotkey.
 - **Audio unaffected by fast-forward**: a WSOLA time-stretcher keeps pitch natural and sound smooth at every speed
   (Settings > Audio can also mute during fast-forward). Tested: a 440 Hz tone stays ~440 Hz at 2x/4x/8x/16x.
 - **Cheats**: add/edit/delete/toggle, GameShark, Action Replay, CodeBreaker, VBA (auto-detected), saved per game.
 - **Settings**: Video, Audio, Input (button remapping), Layouts, Misc, Advanced, About.
+- **Layout editor**: move and resize every button and the game screen, stretch the screen, separate portrait/landscape layouts.
+- See `CHANGELOG.md` for what's new.
 
 ## Build it for free (pick one)
 
@@ -21,7 +23,7 @@ Plan: `docs/PLAN.md`. Beginner setup, signing key and updates: **`docs/GUIDE.md`
 
 ### B) No PC: GitHub Actions (free for public repos)
 Push this folder to a GitHub repo. The workflow in `.github/workflows/build.yml` builds the APK; download it from the
-run's **Artifacts** (`FreeGBA-apk`).
+run's **Artifacts** (`MyGBA-apk`).
 
 ## Notes
 - Games: bring your own legally-owned ROMs. No BIOS needed (mGBA's built-in replacement is used).

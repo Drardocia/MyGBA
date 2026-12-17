@@ -46,7 +46,7 @@ object Settings {
     private lateinit var sp: SharedPreferences
 
     // Video
-    val scaleMode = Pref("v_scale", 0)            // 0 fit (3:2), 1 integer, 2 stretch
+    val scaleMode = Pref("v_scale2", 0)           // 0 fill the screen area (use Layouts to stretch), 1 integer scaling
     val smooth = Pref("v_smooth", false)          // false = sharp pixels, true = bilinear
     val showFps = Pref("v_fps", false)
     // Audio
@@ -59,9 +59,10 @@ object Settings {
     val keyMap: Map<Action, Pref<Int>> = Action.values().associateWith { Pref("k_${it.name}", it.defaultKey) }
     // Layouts
     val showControls = Pref("l_show", true)
-    val controlScale = Pref("l_scale", 1.0f)
-    val controlAlpha = Pref("l_alpha", 0.55f)
-    val leftHanded = Pref("l_left", false)
+    val controlAlpha = Pref("l_alpha2", 0.8f)
+    val buttonStyle = Pref("l_style", 0)          // 0 glass, 1 classic GBA, 2 minimal outline
+    val layoutPortrait = Pref("lay_p", "")        // JSON, edited in the layout editor
+    val layoutLandscape = Pref("lay_l", "")
     // Misc
     val autoSave = Pref("m_autosave", true)
     val autoLoad = Pref("m_autoload", true)
@@ -72,12 +73,19 @@ object Settings {
     val idleMode = Pref("x_idle", 1)              // 0 ignore, 1 remove, 2 detect
     val skipRenderFF = Pref("x_skip", true)
     val allowOpposing = Pref("x_opposing", false)
+    // Library
+    val romFolder = Pref("lib_folder", "")
+    val recentJson = Pref("lib_recent", "{}")
 
     private val all: List<Pref<*>> = listOf(
         scaleMode, smooth, showFps, volume, mute, latencyMs, ffAudio, haptics,
-        showControls, controlScale, controlAlpha, leftHanded,
+        showControls, controlAlpha, buttonStyle, layoutPortrait, layoutLandscape,
         autoSave, autoLoad, keepScreenOn, ffSpeed, ffHold, idleMode, skipRenderFF, allowOpposing,
+        romFolder, recentJson,
     ) + keyMap.values
+
+    /** Things "Reset all settings" must NOT wipe: the user's library and layouts (they have their own reset). */
+    private val keep: Set<Pref<*>> = setOf(romFolder, recentJson, layoutPortrait, layoutLandscape)
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("freegba", Context.MODE_PRIVATE)
@@ -95,5 +103,5 @@ object Settings {
         e.apply()
     }
 
-    fun resetAll() { all.forEach { it.reset() } }
+    fun resetAll() { all.filter { it !in keep }.forEach { it.reset() } }
 }

@@ -20,7 +20,7 @@ version install *over* the old one if both are signed with the same key. Lose th
    Both should print something instead of "not found".
 
 ## Part 2: Put the project on GitHub
-1. Unzip `FreeGBA.zip`. In VS Code: **File > Open Folder...** and choose the `FreeGBA` folder.
+1. Unzip `MyGBA.zip`. In VS Code: **File > Open Folder...** and choose the `MyGBA` folder.
 2. Tell git who you are (once, in the terminal):
    ```
    git config --global user.name "Your Name"
@@ -33,7 +33,7 @@ version install *over* the old one if both are signed with the same key. Lose th
 6. Make sure the branch is named `main`. If not, run `git branch -M main` then `git push -u origin main`.
 
 ## Part 3: Make your keyfile (one time)
-In the VS Code terminal (inside the FreeGBA folder):
+In the VS Code terminal (inside the MyGBA folder):
 ```
 keytool -genkeypair -v -keystore freegba-release.jks -alias freegba -keyalg RSA -keysize 2048 -validity 10000
 ```
@@ -65,7 +65,7 @@ GitHub builds your APK in the cloud, so it needs the key. Secrets are stored enc
 1. Edit code in VS Code.
 2. **Source Control** icon > type a message (e.g. `fix controls`) > **Commit** > **Sync Changes** (this pushes).
 3. On github.com open the repo > **Actions** tab > click the newest run. Wait ~10-15 minutes for a green tick.
-4. Scroll down to **Artifacts** > download `FreeGBA-apk` (a zip containing `FreeGBA-<number>.apk`).
+4. Scroll down to **Artifacts** > download `MyGBA-apk` (a zip containing `MyGBA-<number>.apk`).
 5. Send the APK to your phone, tap it, allow "install unknown apps" for the app you opened it with, and install.
 
 **Updating:** repeat steps 1-5. Each build gets a higher version number automatically and is signed with your key,
@@ -74,8 +74,8 @@ so it installs *over* the old one and keeps your saves.
 **Easier downloads (optional):** tag a release and the APK appears on the repo's **Releases** page, which you can
 open straight from your phone's browser:
 ```
-git tag v0.1.1
-git push origin v0.1.1
+git tag v1.1.1
+git push origin v1.1.1
 ```
 
 **Red cross on the build?** Open the failed run, click the failed step, and copy the last ~30 lines of red text.
