@@ -7,8 +7,10 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.opengl.GLSurfaceView
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.view.Choreographer
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -18,14 +20,18 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * Owns the emulation thread. The AudioTrack's blocking write is the clock, so video and game speed
- * follow the audio. At Nx fast-forward the core runs N frames per tick and the native code hands back
- * exactly one tick (~1/60 s) of audio every time, so every tick lasts the same time and the picture
- * stays evenly paced (uneven ticks were what made fast-forward look blurry).
+ * Owns the emulation thread.
+ *  - Normal speed: the AudioTrack's blocking write is the clock, so video and game speed follow the audio.
+ *  - Fast-forward: the SCREEN's refresh is the clock ([VSync]). The core runs N frames per tick, exactly one
+ *    tick per screen refresh, and every refresh shows a new picture. When audio was the clock, ticks and screen
+ *    refreshes drifted against each other, so now and then a picture was shown twice or skipped (at 4x that is
+ *    a 4-frame hitch), which looked like blur/judder. Audio is written without blocking so it can't disturb this.
  *
  * Battery: while paused (menu / app in background) the thread sleeps on a lock (no polling) and the
  * audio device is released completely.
@@ -43,6 +49,48 @@ object Engine {
     var title by mutableStateOf("")
     var speedUi by mutableIntStateOf(1)
     var fps by mutableIntStateOf(0)
+
+    /**
+     * Hands out one permit per 1/60 s, lined up with the screen's refresh (any refresh rate: 60, 90, 120 Hz...).
+     * Only runs while fast-forwarding, so it costs nothing the rest of the time.
+     */
+    private object VSync {
+        private const val TICK_NS = 16_666_667L
+        private val permits = Semaphore(0)
+        private var thread: HandlerThread? = null
+        private var handler: Handler? = null
+        @Volatile private var gen = 0
+
+        @Synchronized fun start() {
+            if (thread == null) thread = HandlerThread("vsync", Process.THREAD_PRIORITY_DISPLAY).also { it.start() }
+            if (handler == null) handler = Handler(thread!!.looper)
+            val g = ++gen
+            permits.drainPermits()
+            handler!!.post {
+                val choreo = Choreographer.getInstance()
+                var next = 0L
+                val cb = object : Choreographer.FrameCallback {
+                    override fun doFrame(frameTimeNanos: Long) {
+                        if (g != gen) return                       // stopped, or a newer start() took over
+                        if (next == 0L) next = frameTimeNanos
+                        // take this refresh if it is the one closest to the next 1/60 s tick (4 ms slack)
+                        if (frameTimeNanos + 4_000_000L >= next) {
+                            if (permits.availablePermits() < 1) permits.release()
+                            next += TICK_NS
+                            if (next < frameTimeNanos) next = frameTimeNanos + TICK_NS   // after a stall: don't try to catch up
+                        }
+                        choreo.postFrameCallback(this)
+                    }
+                }
+                choreo.postFrameCallback(cb)
+            }
+        }
+
+        @Synchronized fun stop() { gen++ }
+
+        /** Waits for the next tick; the timeout only matters if the screen stops refreshing. */
+        fun await(): Boolean = try { permits.tryAcquire(50, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { false }
+    }
 
     @Volatile private var speedN = 1
     @Volatile private var keys = 0
@@ -68,6 +116,8 @@ object Engine {
     private val statesDir get() = dir("states")
     private val cheatsDir get() = dir("cheats")
 
+    /** The game's in-game save (battery save) file. */
+    fun saveFile(id: String) = File(savesDir, "$id.sav")
     fun stateFile(id: String, slot: Int) = File(statesDir, "$id.ss$slot")
     fun thumbFile(id: String, slot: Int) = File(statesDir, "$id.ss$slot.jpg")
     fun hasState(slot: Int): Boolean = gameId?.let { stateFile(it, slot).exists() } ?: false
@@ -104,7 +154,7 @@ object Engine {
     @Synchronized fun load(rom: File): Boolean {
         if (loaded) closeGame() else stopThread()
         val id = rom.nameWithoutExtension
-        val ok = NativeBridge.nativeLoad(rom.path, File(savesDir, "$id.sav").path, Settings.idleMode.value)
+        val ok = NativeBridge.nativeLoad(rom.path, saveFile(id).path, Settings.idleMode.value)
         if (!ok) { loaded = false; gameId = null; return false }
         gameId = id
         loaded = true
@@ -235,6 +285,7 @@ object Engine {
         var lastVol = -1
         var windowStart = System.nanoTime()
         var emulated = 0
+        var vsyncOn = false
 
         fun releaseTrack() {
             track?.let { t -> runCatching { t.pause(); t.flush(); t.stop() }; t.release() }
@@ -246,6 +297,7 @@ object Engine {
                 while (true) { (tasks.poll() ?: break).invoke() }
 
                 if (paused) {
+                    if (vsyncOn) { VSync.stop(); vsyncOn = false }
                     releaseTrack()
                     lk.withLock { while (paused && running && tasks.isEmpty()) cond.await() }
                     windowStart = System.nanoTime(); emulated = 0
@@ -264,6 +316,9 @@ object Engine {
                 if (vol != lastVol) { NativeBridge.nativeSetVolume(vol); lastVol = vol }
 
                 val n = speedN
+                val ff = n > 1
+                if (ff != vsyncOn) { if (ff) VSync.start() else VSync.stop(); vsyncOn = ff }
+                if (ff) VSync.await()       // one tick per screen refresh: evenly paced pictures
                 val got = NativeBridge.nativeStep(n, keys, out, Settings.ffAudio.value, Settings.skipRenderFF.value)
                 if (got < 0) { Thread.sleep(50); continue }
                 // Only ask the GPU to draw when the picture actually changed (static screens cost nothing).
@@ -273,10 +328,12 @@ object Engine {
                 val t = track
                 if (t != null) {
                     if (got > 0) {
-                        val w = t.write(out, 0, got * 2, AudioTrack.WRITE_BLOCKING)
+                        // Fast-forward must never wait on the audio device (the screen is the clock then); if its
+                        // buffer is full, the rest of this tick's sound is simply dropped.
+                        val w = t.write(out, 0, got * 2, if (ff) AudioTrack.WRITE_NON_BLOCKING else AudioTrack.WRITE_BLOCKING)
                         if (w < 0) releaseTrack()   // device went away: rebuild next tick
-                    } else Thread.sleep(2)          // never spin: the audio clock is what paces the game
-                } else {
+                    } else if (!ff) Thread.sleep(2) // never spin: the audio clock is what paces normal speed
+                } else if (!ff) {
                     Thread.sleep(16)                // no audio device: coarse timer keeps the speed sane
                 }
 
@@ -284,6 +341,7 @@ object Engine {
                 if (now - windowStart >= 1_000_000_000L) { fps = emulated; emulated = 0; windowStart = now }
             }
         } finally {
+            if (vsyncOn) VSync.stop()
             releaseTrack()
         }
     }

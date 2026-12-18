@@ -65,9 +65,9 @@ import app.freegba.Settings
 import java.text.DateFormat
 import java.util.Date
 
-private enum class Sec { HOME, FF, SAVE, LOAD }
+private enum class Sec { HOME, SAVE, LOAD }
 
-private class Tile(val icon: ImageVector, val label: String, val hint: String? = null, val action: () -> Unit)
+private class Tile(val icon: ImageVector, val label: String, val hint: String? = null, val highlight: Boolean = false, val action: () -> Unit)
 
 /** In-game menu: big tiles in the style of classic handheld emulators. */
 @Composable
@@ -89,7 +89,7 @@ fun GameMenu(onLoadRom: () -> Unit, onQuit: () -> Unit) {
                 }
                 Column(Modifier.weight(1f).padding(start = if (sec == Sec.HOME) 4.dp else 0.dp)) {
                     Text(
-                        when (sec) { Sec.HOME -> Engine.title; Sec.FF -> "Fast-forward"; Sec.SAVE -> "Save state"; Sec.LOAD -> "Load state" },
+                        when (sec) { Sec.HOME -> Engine.title; Sec.SAVE -> "Save state"; Sec.LOAD -> "Load state" },
                         color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
                     )
                     Text(if (sec == Sec.HOME) "Paused" else Engine.title, color = TextDim, fontSize = 13.sp, maxLines = 1)
@@ -101,7 +101,13 @@ fun GameMenu(onLoadRom: () -> Unit, onQuit: () -> Unit) {
             when (sec) {
                 Sec.HOME -> HomeGrid(
                     listOf(
-                        Tile(Icons.Filled.FastForward, "Fast-forward", "${Settings.ffSpeed.value}x") { sec = Sec.FF },
+                        // One tap: speed up at the speed chosen in Settings > Misc (tap again to go back to normal), then resume.
+                        Tile(
+                            Icons.Filled.FastForward,
+                            if (Engine.speedUi > 1) "Stop fast-forward" else "Fast-forward",
+                            if (Engine.speedUi > 1) "now ${Engine.speedUi}x" else "${Settings.ffSpeed.value}x",
+                            highlight = Engine.speedUi > 1,
+                        ) { Engine.toggleFf(); Nav.menuOpen = false },
                         Tile(Icons.Filled.Save, "Save state") { sec = Sec.SAVE },
                         Tile(Icons.Filled.Restore, "Load state") { sec = Sec.LOAD },
                         Tile(Icons.Filled.Code, "Cheats") { Nav.screen = Screen.CHEATS },
@@ -112,7 +118,6 @@ fun GameMenu(onLoadRom: () -> Unit, onQuit: () -> Unit) {
                         Tile(Icons.Filled.PowerSettingsNew, "Exit game", "auto-saves") { onQuit() },
                     ),
                 )
-                Sec.FF -> FfPanel()
                 Sec.SAVE -> SlotGrid(save = true, refresh = refresh) { slot -> Engine.saveState(slot); refresh++; Nav.menuOpen = false }
                 Sec.LOAD -> SlotGrid(save = false, refresh = refresh) { slot -> Engine.loadState(slot); Nav.menuOpen = false }
             }
@@ -151,7 +156,7 @@ private fun HomeGrid(tiles: List<Tile>) {
         }
         items(tiles) { t ->
             Column(
-                Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF1B1740)).clickable { t.action() }
+                Modifier.clip(RoundedCornerShape(20.dp)).background(if (t.highlight) Color(0xFF2E2570) else Color(0xFF1B1740)).clickable { t.action() }
                     .padding(vertical = 18.dp, horizontal = 12.dp).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -164,38 +169,6 @@ private fun HomeGrid(tiles: List<Tile>) {
                 Text(t.hint ?: " ", color = TextDim, fontSize = 12.sp)
             }
         }
-    }
-}
-
-@Composable
-private fun FfPanel() {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(
-            "Pick a speed. The game's sound keeps its normal pitch and stays smooth at every speed.",
-            color = TextDim, fontSize = 14.sp,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            listOf(1, 2, 4, 8, 16).forEach { n ->
-                val sel = Engine.speedUi == n
-                Box(
-                    Modifier.weight(1f).height(78.dp).clip(RoundedCornerShape(20.dp))
-                        .background(if (sel) Brush.verticalGradient(listOf(Violet, Color(0xFF6C5CE7))) else Brush.verticalGradient(listOf(Color(0xFF211B4A), Color(0xFF1B1740))))
-                        .clickable {
-                            Engine.setSpeed(n)
-                            if (n > 1) Settings.ffSpeed.set(n)
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("${n}x", color = if (sel) Color(0xFF12082E) else Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                }
-            }
-        }
-        Text("Fast-forward button behaviour", color = Color.White, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("Tap to toggle", !Settings.ffHold.value) { Settings.ffHold.set(false) }
-            Chip("Hold to speed up", Settings.ffHold.value) { Settings.ffHold.set(true) }
-        }
-        Text("Resume the game to start fast-forwarding at the selected speed.", color = TextDim, fontSize = 13.sp)
     }
 }
 

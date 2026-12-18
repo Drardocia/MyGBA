@@ -64,6 +64,8 @@ object Settings {
     val buttonStyle = Pref("l_style", 0)          // 0 flat (MyBoy-like), 1 classic GBA, 2 minimal outline
     val layoutPortrait = Pref("lay_p", "")        // JSON, edited in the layout editor
     val layoutLandscape = Pref("lay_l", "")
+    val hiddenPortrait = Pref("lay_hp", "")       // names of removed buttons (comma separated)
+    val hiddenLandscape = Pref("lay_hl", "")
     // Misc
     val autoSave = Pref("m_autosave", true)
     val autoLoad = Pref("m_autoload", true)
@@ -80,13 +82,13 @@ object Settings {
 
     private val all: List<Pref<*>> = listOf(
         scaleMode, smooth, showFps, videoQuality, volume, mute, latencyMs, ffAudio, haptics,
-        showControls, controlAlpha, buttonStyle, layoutPortrait, layoutLandscape,
+        showControls, controlAlpha, buttonStyle, layoutPortrait, layoutLandscape, hiddenPortrait, hiddenLandscape,
         autoSave, autoLoad, keepScreenOn, ffSpeed, ffHold, idleMode, skipRenderFF, allowOpposing,
         romFolder, recentJson,
     ) + keyMap.values
 
     /** Things "Reset all settings" must NOT wipe: the user's library and layouts (they have their own reset). */
-    private val keep: Set<Pref<*>> = setOf(romFolder, recentJson, layoutPortrait, layoutLandscape)
+    private val keep: Set<Pref<*>> = setOf(romFolder, recentJson, layoutPortrait, layoutLandscape, hiddenPortrait, hiddenLandscape)
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("freegba", Context.MODE_PRIVATE)

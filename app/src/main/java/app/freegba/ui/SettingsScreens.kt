@@ -1,7 +1,10 @@
 package app.freegba.ui
 
 import android.view.KeyEvent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -69,6 +73,7 @@ import app.freegba.Engine
 import app.freegba.LayoutStore
 import app.freegba.Pref
 import app.freegba.RomRepo
+import app.freegba.SaveTransfer
 import app.freegba.Settings
 
 private val CardBg = Color(0xFF1B1740)
@@ -382,6 +387,20 @@ private fun MiscPage(onPickFolder: () -> Unit) {
     var toRemove by remember { mutableStateOf<RomRepo.Rom?>(null) }
     val folder = RomRepo.folderLabel()
 
+    // ---- save import / export ----
+    val ctx = LocalContext.current
+    var pickMode by remember { mutableStateOf(0) }                 // 0 none, 1 choosing a game to import into, 2 choosing a game to export
+    var target by remember { mutableStateOf<RomRepo.Rom?>(null) }
+    var resultMsg by remember { mutableStateOf<String?>(null) }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val rom = target; target = null
+        if (uri != null && rom != null) resultMsg = SaveTransfer.importSave(ctx, rom.id, rom.name.substringBeforeLast('.'), uri)
+    }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+        val rom = target; target = null
+        if (uri != null && rom != null) resultMsg = SaveTransfer.exportSave(ctx, rom.id, uri)
+    }
+
     Section("Game library") {
         Text(folder ?: "No folder selected", color = Color.White, fontWeight = FontWeight.Bold)
         Hint(if (folder == null) "Pick the folder where your games are. MyGBA lists every .gba file in it." else "MyGBA lists every .gba file in this folder and its sub-folders.")
@@ -422,10 +441,24 @@ private fun MiscPage(onPickFolder: () -> Unit) {
         }
     }
 
+    Section("Save files") {
+        Hint("Move an in-game save (the normal Save inside a game, a .sav file) in or out of MyGBA, for example from MyBoy!. Save states can't be moved between apps.")
+        Spacer(Modifier.height(10.dp))
+        Button(onClick = { pickMode = 1 }, Modifier.fillMaxWidth()) { Text("Import a save file") }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { pickMode = 2 }, Modifier.fillMaxWidth()) { Text("Export a save file") }
+    }
+
     Section("Fast-forward") {
-        ChoiceRow("Default speed", Settings.ffSpeed, listOf(2 to "2x", 4 to "4x", 8 to "8x", 16 to "16x"))
+        ChoiceRow(
+            "Fast-forward speed", Settings.ffSpeed, listOf(2 to "2x", 4 to "4x", 8 to "8x", 16 to "16x"),
+            "Used by the Fast-forward tile in the in-game menu: tap it to speed up, tap again to go back to normal.",
+        )
         Divider()
-        ChoiceRow("Fast-forward button", Settings.ffHold, listOf(false to "Toggle", true to "Hold"))
+        ChoiceRow(
+            "Controller fast-forward key", Settings.ffHold, listOf(false to "Toggle", true to "Hold"),
+            "Only for a game controller's fast-forward button (assign it under Input).",
+        )
     }
     Section("Saving") {
         SwitchRow("Auto-save on exit", Settings.autoSave, "Saves to the Auto-save slot when you leave a game or close the app.")
@@ -433,6 +466,45 @@ private fun MiscPage(onPickFolder: () -> Unit) {
         SwitchRow("Auto-load on start", Settings.autoLoad, "Resume exactly where you left off.")
     }
     Section("Display") { SwitchRow("Keep screen on", Settings.keepScreenOn) }
+
+    if (pickMode != 0) {
+        val importing = pickMode == 1
+        val games = RomRepo.roms.filter { importing || SaveTransfer.hasSave(it.id) }
+        AlertDialog(
+            onDismissRequest = { pickMode = 0 },
+            title = { Text(if (importing) "Which game is this save for?" else "Export the save of which game?") },
+            text = {
+                if (games.isEmpty()) {
+                    Text(if (importing) "Add your games first (choose your ROM folder), then come back." else "No game has a save file yet. Play and save inside a game first.")
+                } else {
+                    Box(Modifier.heightIn(max = 360.dp)) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            games.forEach { r ->
+                                Row(Modifier.fillMaxWidth().clickable {
+                                    target = r; pickMode = 0
+                                    if (importing) importLauncher.launch(arrayOf("*/*"))
+                                    else exportLauncher.launch(r.name.substringBeforeLast('.') + ".sav")
+                                }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(r.name.substringBeforeLast('.'), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (importing && SaveTransfer.hasSave(r.id)) Text("has a save", color = TextDim, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { pickMode = 0 }) { Text("Cancel") } },
+        )
+    }
+    resultMsg?.let { m ->
+        AlertDialog(
+            onDismissRequest = { resultMsg = null },
+            title = { Text("Save files") },
+            text = { Text(m) },
+            confirmButton = { TextButton(onClick = { resultMsg = null }) { Text("OK") } },
+        )
+    }
 
     if (confirmFolder) AlertDialog(
         onDismissRequest = { confirmFolder = false },

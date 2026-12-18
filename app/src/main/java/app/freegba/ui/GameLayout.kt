@@ -51,10 +51,12 @@ fun GameLayout(
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
         val showPad = Settings.showControls.value || editing
+        val hidden = LayoutStore.hidden(land)
 
         El.values().forEach { el ->
-            val alwaysVisible = el == El.SCREEN || el == El.MENU || el == El.FF
+            val alwaysVisible = el == El.SCREEN || el == El.MENU
             if (!showPad && !alwaysVisible) return@forEach
+            if (el in hidden) return@forEach          // removed in the layout editor
 
             // The screen is never wider than the play area and always stays fully inside it.
             val p = places.getValue(el).let { if (el == El.SCREEN) LayoutStore.clamp(el, it.copy(s = it.s.coerceAtMost(1f)), cw, ch) else it }
@@ -107,7 +109,6 @@ fun GameLayout(
                 El.SELECT -> KeyPill("SELECT", 2, mod, live)
                 El.START -> KeyPill("START", 3, mod, live)
                 El.MENU -> MenuPill(mod, live) { Nav.menuOpen = true }
-                El.FF -> FfPill(mod, live)
             }
         }
         overlay(land, cw, ch)

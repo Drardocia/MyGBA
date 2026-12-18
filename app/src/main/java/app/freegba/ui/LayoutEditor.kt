@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Slider
@@ -90,9 +91,18 @@ private fun BoxScope.EditorPanel(land: Boolean, cw: Float, ch: Float, selected: 
                 if (land) "Editing LANDSCAPE layout (rotate to edit portrait)" else "Editing PORTRAIT layout (rotate to edit landscape)",
                 color = Teal, fontWeight = FontWeight.Bold,
             )
-            Text("Drag anything to move it; it snaps to the middle line. Tap a name below to pick small items.", color = TextDim)
+            Text("Drag anything to move it; it snaps to the middle line. Tap a name to pick small items. Screen and Menu can't be removed.", color = TextDim)
+            val hidden = LayoutStore.hidden(land)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                El.values().forEach { e -> Chip(e.label, e == selected) { onSelect(e) } }
+                El.values().filter { it !in hidden }.forEach { e -> Chip(e.label, e == selected) { onSelect(e) } }
+            }
+            if (hidden.isNotEmpty()) {
+                Text("Removed buttons. Tap to add one back:", color = TextDim)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    El.values().filter { it in hidden }.forEach { e ->
+                        Chip("+ ${e.label}", false) { LayoutStore.setHidden(land, e, false); onSelect(e) }
+                    }
+                }
             }
 
             if (selected == El.SCREEN) {
@@ -132,6 +142,12 @@ private fun BoxScope.EditorPanel(land: Boolean, cw: Float, ch: Float, selected: 
                         LayoutStore.persist(land)
                     }) { Text("Center") }
                     TextButton(onClick = { LayoutStore.reset(land) }) { Text("Reset all") }
+                    if (LayoutStore.canRemove(selected)) {
+                        TextButton(
+                            onClick = { LayoutStore.setHidden(land, selected, true); onSelect(El.SCREEN) },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Pink),
+                        ) { Text("Remove ${selected.label}") }
+                    }
                 }
                 Button(onClick = onDone) { Text("Done") }
             }

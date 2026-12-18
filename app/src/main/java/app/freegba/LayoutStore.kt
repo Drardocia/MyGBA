@@ -10,7 +10,7 @@ import org.json.JSONObject
 /** Everything that can be moved/resized in the layout editor. */
 enum class El(val label: String) {
     SCREEN("Screen"), DPAD("D-pad"), A("A"), B("B"), L("L"), R("R"),
-    SELECT("Select"), START("Start"), MENU("Menu"), FF("Fast-fwd"),
+    SELECT("Select"), START("Start"), MENU("Menu"),
 }
 
 /**
@@ -25,19 +25,39 @@ object LayoutStore {
     var portrait by mutableStateOf<Map<El, Place>?>(null)
     var landscape by mutableStateOf<Map<El, Place>?>(null)
 
+    /** Buttons the user removed in the layout editor (per orientation). */
+    var hiddenP by mutableStateOf<Set<El>>(emptySet())
+    var hiddenL by mutableStateOf<Set<El>>(emptySet())
+
     fun init() {
         portrait = parse(Settings.layoutPortrait.value)
         landscape = parse(Settings.layoutLandscape.value)
+        hiddenP = parseHidden(Settings.hiddenPortrait.value)
+        hiddenL = parseHidden(Settings.hiddenLandscape.value)
     }
+
+    fun hidden(land: Boolean): Set<El> = if (land) hiddenL else hiddenP
+
+    /** The screen and the Menu button must stay: without them you couldn't see the game or open the menu. */
+    fun canRemove(el: El): Boolean = el != El.SCREEN && el != El.MENU
+
+    fun setHidden(land: Boolean, el: El, hide: Boolean) {
+        if (hide && !canRemove(el)) return
+        val s = if (hide) hidden(land) + el else hidden(land) - el
+        if (land) hiddenL = s else hiddenP = s
+        (if (land) Settings.hiddenLandscape else Settings.hiddenPortrait).set(s.joinToString(",") { it.name })
+    }
+
+    private fun parseHidden(s: String): Set<El> =
+        s.split(',').mapNotNull { n -> El.values().firstOrNull { it.name == n } }.filter { canRemove(it) }.toSet()
 
     /** Untouched size of each element in dp at multiplier 1. */
     fun baseSize(el: El): Pair<Float, Float> = when (el) {
-        El.DPAD -> 150f to 150f
+        El.DPAD -> 166f to 166f   // touch area; the drawn cross is a bit smaller so you can slide past its edge
         El.A, El.B -> 68f to 68f
         El.L, El.R -> 104f to 44f
         El.SELECT, El.START -> 86f to 34f
         El.MENU -> 52f to 38f      // icon only
-        El.FF -> 82f to 38f
         El.SCREEN -> 240f to 160f
     }
 
@@ -77,7 +97,7 @@ object LayoutStore {
             return mapOf(
                 El.SCREEN to Place(0.5f, (screenH / 2f) / ch, 1f, 1f),
                 El.L to Place(0.2f, fy(0.07f), 1f), El.R to Place(0.8f, fy(0.07f), 1f),
-                El.MENU to Place(0.41f, fy(0.07f), 1f), El.FF to Place(0.59f, fy(0.07f), 1f),
+                El.MENU to Place(0.5f, fy(0.07f), 1f),
                 El.DPAD to Place(0.27f, fy(0.36f), 1f),
                 El.A to Place(0.86f, fy(0.30f), 1f), El.B to Place(0.68f, fy(0.41f), 1f),
                 El.SELECT to Place(0.36f, fy(0.88f), 1f), El.START to Place(0.64f, fy(0.88f), 1f),
@@ -88,7 +108,7 @@ object LayoutStore {
         return mapOf(
             El.SCREEN to Place(0.5f, 0.5f, sw / cw, 1f),
             El.L to Place(0.09f, 0.12f, 0.9f), El.R to Place(0.91f, 0.12f, 0.9f),
-            El.MENU to Place(0.44f, 0.07f, 0.9f), El.FF to Place(0.56f, 0.07f, 0.9f),
+            El.MENU to Place(0.5f, 0.07f, 0.9f),
             El.DPAD to Place(0.11f, 0.64f, 0.9f),
             El.A to Place(0.92f, 0.52f, 0.95f), El.B to Place(0.84f, 0.70f, 0.95f),
             El.SELECT to Place(0.10f, 0.92f, 0.9f), El.START to Place(0.90f, 0.92f, 0.9f),
@@ -114,8 +134,8 @@ object LayoutStore {
     }
 
     fun reset(land: Boolean) {
-        if (land) { landscape = null; Settings.layoutLandscape.set("") }
-        else { portrait = null; Settings.layoutPortrait.set("") }
+        if (land) { landscape = null; Settings.layoutLandscape.set(""); hiddenL = emptySet(); Settings.hiddenLandscape.set("") }
+        else { portrait = null; Settings.layoutPortrait.set(""); hiddenP = emptySet(); Settings.hiddenPortrait.set("") }
     }
 
     fun resetAll() { reset(true); reset(false) }

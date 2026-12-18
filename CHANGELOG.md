@@ -5,7 +5,19 @@
   sound at its real pitch and tempo in 0.75-second clips (skipping ahead between them) while the game runs faster.
   Tested: at 4x a 4 Hz rhythm stays 4 Hz (a sped-up sound would be 16 Hz). "Sped up" (the old smooth mode) and
   "Muted" are still available in Settings > Audio.
-- **Smooth fast-forward:** the old code handed the audio device uneven chunks (512 / 1024 frames in turns), so some
+- **Smoother fast-forward (second pass):** fast-forward now ticks in step with the screen's refresh (Choreographer,
+  any refresh rate) instead of the audio buffer's timing, so every screen refresh shows exactly one new picture.
+  Before, ticks and refreshes slowly drifted apart and a picture was now and then shown twice or skipped, which at 4x is
+  a 4-frame hitch. Sound is written without blocking during fast-forward so it can't disturb the pacing.
+- **Fast-forward button removed** from the screen. The Fast-forward tile in the in-game menu is now one tap: it turns
+  fast-forward on at the speed from Settings > Misc (the only place the speed is set) and tapping it again turns it off.
+- **D-pad works like a thumbstick:** the whole box is the touch area (the cross is drawn smaller inside it), the finger
+  keeps steering when it slides past the edge, 8 directions with wider diagonals, and directions don't flicker on borders.
+- **Layout editor: Remove / add buttons.** Remove any button you don't need; removed buttons are listed so you can add
+  them back. Screen and Menu can't be removed. "Reset all" restores everything.
+- **Save import / export** (Settings > Misc > Save files): bring in an in-game `.sav` (e.g. from MyBoy!) with size checks,
+  a backup of the old save, and the auto-save state set aside (it would otherwise override the imported save).
+- **Smooth fast-forward (first pass):** the old code handed the audio device uneven chunks (512 / 1024 frames in turns), so some
   frames lasted half as long as others and the picture looked blurry and juddery. Every tick now delivers exactly one
   steady slice of audio, so frames are evenly paced. Verified with the automated audio test (`tools/audio_test`).
 - **Settings redesign:** side-by-side categories on tablets and in landscape, segmented selectors, value badges,
