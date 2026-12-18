@@ -18,17 +18,25 @@ static_assert(sizeof(color_t) == 4, "mGBA must be built with 32-bit colour");
 
 namespace emu {
 namespace {
-constexpr int SILENCE_FRAMES = 800;  // ~1/60 s at 48 kHz
+constexpr int SILENCE_FRAMES = 803;  // ~1/59.73 s at 48 kHz, used if the core ever returns no audio
+constexpr int BLEND_FRAMES = 128;    // short crossfade whenever the audio mode changes (no clicks)
 
 struct State {
     mCore* core = nullptr;
     std::vector<uint32_t> video = std::vector<uint32_t>(W * H);
     std::vector<uint32_t> front = std::vector<uint32_t>(W * H);
     std::mutex frameMutex;
-    TimeStretcher stretch;
+    TimeStretcher smooth{512, 512, 256};   // sped-up, natural pitch
+    TimeStretcher natural{4800, 480, 480}; // ~100 ms clips at normal speed
     std::vector<int16_t> raw, tmp, result;
     int volume = 100;
     int lastFrameskip = -1;
+    int curMode = -1;          // 0 = 1x passthrough, 1+audioMode while fast-forwarding; -1 = not set up yet
+    int curFrames = 0;
+    int carry = 0;             // remainder so audio per tick averages exactly raw/frames
+    bool blend = true;
+    int16_t lastL = 0, lastR = 0;
+    bool changed = true;
 } g;
 
 void setFrameskip(int n) {
@@ -49,6 +57,7 @@ void unload() {
     g.core->deinit(g.core);
     g.core = nullptr;
     g.lastFrameskip = -1;
+    g.curMode = -1;
 }
 
 bool load(const char* romPath, const char* savePath, int idleMode) {
@@ -88,7 +97,7 @@ bool load(const char* romPath, const char* savePath, int idleMode) {
 
     core->reset(core);
     g.core = core;
-    g.stretch.reset();
+    g.curMode = -1; g.carry = 0; g.blend = true; g.lastL = g.lastR = 0; g.changed = true;
     g.raw.reserve(32768);
     return true;
 }
@@ -96,7 +105,7 @@ bool load(const char* romPath, const char* savePath, int idleMode) {
 void reset() {
     if (!g.core) return;
     g.core->reset(g.core);
-    g.stretch.reset();
+    g.curMode = -1;
 }
 
 void setVolume(int percent) { g.volume = percent < 0 ? 0 : (percent > 200 ? 200 : percent); }
@@ -108,6 +117,10 @@ int step(int frames, int keys, int16_t* out, int capFrames, int audioMode, bool 
     core->setKeys(core, (uint32_t) keys);
     setFrameskip(skipRender && frames > 1 ? frames - 1 : 0);
 
+    const bool ff = frames > 1;
+    if (audioMode < NATURAL || audioMode > SMOOTH) audioMode = NATURAL;
+    const bool collect = !(ff && audioMode == MUTE_FF);   // muted fast-forward doesn't need the samples
+
     g.raw.clear();
     blip_t* left = core->getAudioChannel(core, 0);
     blip_t* right = core->getAudioChannel(core, 1);
@@ -116,39 +129,61 @@ int step(int frames, int keys, int16_t* out, int capFrames, int audioMode, bool 
         int avail = blip_samples_avail(left);
         if (avail <= 0) continue;
         if ((int) g.tmp.size() < avail * 2) g.tmp.resize((size_t) avail * 2);
+        // Always drain the buffers (the core would overflow them otherwise), keep the samples only if needed.
         blip_read_samples(left, g.tmp.data(), avail, 1);
         blip_read_samples(right, g.tmp.data() + 1, avail, 1);
-        g.raw.insert(g.raw.end(), g.tmp.begin(), g.tmp.begin() + (long) avail * 2);
+        if (collect) g.raw.insert(g.raw.end(), g.tmp.begin(), g.tmp.begin() + (long) avail * 2);
     }
 
-    {
+    {   // publish the picture and note whether it changed
         std::lock_guard<std::mutex> lock(g.frameMutex);
         const uint32_t* s = g.video.data();
         uint32_t* d = g.front.data();
-        for (int i = 0; i < W * H; i++) d[i] = s[i] | 0xFF000000u;
+        uint32_t diff = 0;
+        for (int i = 0; i < W * H; i++) { uint32_t v = s[i] | 0xFF000000u; diff |= v ^ d[i]; d[i] = v; }
+        g.changed = diff != 0;
     }
 
-    const int16_t* src = nullptr;
-    int n = 0;
+    // ---- audio: always hand back one steady slice (about 1/60 s) per call ----
+    const int mode = ff ? 1 + audioMode : 0;
+    if (mode != g.curMode || frames != g.curFrames) {
+        g.curMode = mode; g.curFrames = frames; g.carry = 0; g.blend = true;
+        g.smooth.reset(); g.natural.reset();
+        g.smooth.setRatio((double) frames); g.natural.setRatio((double) frames);
+    }
+
     int rawFrames = (int) (g.raw.size() / 2);
-    if (frames == 1 || audioMode == RAW) {
-        g.stretch.setRatio(1.0);
-        src = g.raw.data();
-        n = rawFrames;
-    } else if (audioMode == MUTE_FF) {
-        g.stretch.setRatio(1.0);
-        g.result.assign((size_t) SILENCE_FRAMES * 2, 0);
-        src = g.result.data();
-        n = SILENCE_FRAMES;
+    int want;
+    if (!ff) {
+        want = rawFrames;
+    } else if (!collect) {
+        // Muted: the core still emulated `frames` frames, so a tick is that many raw frames long.
+        want = SILENCE_FRAMES;
+    } else if (rawFrames <= 0) {
+        want = SILENCE_FRAMES;
     } else {
-        g.stretch.setRatio((double) frames);
-        g.stretch.push(g.raw.data(), rawFrames);
-        if ((int) g.result.size() < capFrames * 2) g.result.resize((size_t) capFrames * 2);
-        n = g.stretch.pull(g.result.data(), capFrames);
+        g.carry += rawFrames;
+        want = g.carry / frames;
+        g.carry -= want * frames;
+    }
+    if (want > capFrames) want = capFrames;
+    if (want <= 0) return 0;
+
+    const int16_t* src = nullptr;
+    if (!ff) {
+        src = g.raw.data();
+    } else {
+        if ((int) g.result.size() < want * 2) g.result.resize((size_t) want * 2);
+        if (!collect || rawFrames <= 0) {
+            std::fill(g.result.begin(), g.result.begin() + (long) want * 2, (int16_t) 0);
+        } else {
+            TimeStretcher& ts = (audioMode == SMOOTH) ? g.smooth : g.natural;
+            ts.push(g.raw.data(), rawFrames);
+            ts.pull(g.result.data(), want);
+        }
         src = g.result.data();
     }
-    if (n > capFrames) n = capFrames;
-    if (n <= 0) return 0;
+    const int n = want;
 
     if (g.volume == 100) {
         std::memcpy(out, src, (size_t) n * 2 * sizeof(int16_t));
@@ -158,8 +193,22 @@ int step(int frames, int keys, int16_t* out, int capFrames, int audioMode, bool 
             out[i] = (int16_t) (v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
         }
     }
+
+    if (g.blend) {   // glide from the last sample we played, so switching speed never clicks
+        int len = n < BLEND_FRAMES ? n : BLEND_FRAMES;
+        for (int i = 0; i < len; i++) {
+            float t = (float) (i + 1) / (float) len;
+            out[i * 2] = (int16_t) (out[i * 2] * t + g.lastL * (1.f - t));
+            out[i * 2 + 1] = (int16_t) (out[i * 2 + 1] * t + g.lastR * (1.f - t));
+        }
+        g.blend = false;
+    }
+    g.lastL = out[(n - 1) * 2];
+    g.lastR = out[(n - 1) * 2 + 1];
     return n;
 }
+
+bool frameChanged() { std::lock_guard<std::mutex> lock(g.frameMutex); return g.changed; }
 
 void copyFrame(uint8_t* dst) {
     std::lock_guard<std::mutex> lock(g.frameMutex);
@@ -181,7 +230,7 @@ bool loadState(const char* path) {
     if (!vf) return false;
     bool ok = mCoreLoadStateNamed(g.core, vf, SAVESTATE_SAVEDATA | SAVESTATE_RTC);
     vf->close(vf);
-    g.stretch.reset();
+    g.curMode = -1;
     return ok;
 }
 

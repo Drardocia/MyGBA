@@ -23,11 +23,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -48,7 +54,7 @@ private fun Color.al(f: Float) = copy(alpha = (alpha * f).coerceIn(0f, 1f))
 
 private class Pal(val top: Color, val bottom: Color, val rim: Color, val label: Color)
 
-/** kind: 0 = round face button, 1 = d-pad, 2 = pill / shoulder. */
+/** style: 0 = Flat (MyBoy-like, default), 1 = Classic GBA, 2 = Outline. */
 private fun palette(kind: Int, pressed: Boolean, style: Int, a: Float): Pal {
     val ap = (a + 0.18f).coerceAtMost(1f)
     val k = if (pressed) ap else a
@@ -65,9 +71,9 @@ private fun palette(kind: Int, pressed: Boolean, style: Int, a: Float): Pal {
             if (pressed) Pal(Color.White.al(0.38f * ap), Color.White.al(0.22f * ap), Color.White.al(0.95f * ap), Color.White)
             else Pal(Color.White.al(0.06f * a), Color.White.al(0.02f * a), Color.White.al(0.80f * a), Color.White.al(0.95f))
         }
-        else -> {            // Glass
-            if (pressed) Pal(Color(0xFFA897FF).al(k), Color(0xFF6C5CE7).al(k), Color.White.al(0.65f * k), Color.White)
-            else Pal(Color(0xFF5E628F).al(k), Color(0xFF2B2E4D).al(k), Color.White.al(0.38f * k), Color.White)
+        else -> {            // Flat (MyBoy-like): one soft translucent grey for every control, lighter when pressed
+            if (pressed) Pal(Color.White.al(0.62f * ap), Color(0xFFE6E6EE).al(0.52f * ap), Color.White.al(0.95f * ap), Color.White)
+            else Pal(Color(0xFFD0D0D8).al(0.42f * a), Color(0xFFB4B4BE).al(0.34f * a), Color.White.al(0.60f * a), Color.White.al(0.55f + 0.45f * a))
         }
     }
 }
@@ -112,10 +118,11 @@ fun RoundButton(label: String, bit: Int, modifier: Modifier, interactive: Boolea
         Canvas(Modifier.fillMaxSize()) {
             val r = this.size.minDimension / 2f * (if (pressed) 0.92f else 0.98f)
             val c = center
-            if (style != 2) drawCircle(Color.Black.al(0.32f * a), r, c + Offset(0f, r * 0.07f))
+            if (style == 1) drawCircle(Color.Black.al(0.32f * a), r, c + Offset(0f, r * 0.07f))
+            if (style == 0) drawCircle(Color.Black.al(0.28f * a), r + 0.5.dp.toPx(), c, style = Stroke(width = 1.dp.toPx()))
             drawCircle(Brush.verticalGradient(listOf(pal.top, pal.bottom), startY = c.y - r, endY = c.y + r), r, c)
             drawCircle(pal.rim, r - 1.2.dp.toPx(), c, style = Stroke(width = 2.2.dp.toPx()))
-            if (style != 2) {
+            if (style == 1) {
                 drawOval(
                     Brush.verticalGradient(listOf(Color.White.al(0.30f * a), Color.Transparent), startY = c.y - r * 0.92f, endY = c.y),
                     Offset(c.x - r * 0.68f, c.y - r * 0.9f), Size(r * 1.36f, r * 0.85f),
@@ -149,10 +156,11 @@ fun PillButton(
             val tl = Offset(inset, inset)
             val sz = Size(this.size.width - inset * 2, this.size.height - inset * 2)
             val cr = CornerRadius(sz.height * cornerFraction)
-            if (style != 2) drawRoundRect(Color.Black.al(0.30f * a), tl + Offset(0f, 2.dp.toPx()), sz, cr)
+            if (style == 1) drawRoundRect(Color.Black.al(0.30f * a), tl + Offset(0f, 2.dp.toPx()), sz, cr)
+            if (style == 0) drawRoundRect(Color.Black.al(0.28f * a), tl - Offset(0.5.dp.toPx(), 0.5.dp.toPx()), Size(sz.width + 1.dp.toPx(), sz.height + 1.dp.toPx()), cr, style = Stroke(width = 1.dp.toPx()))
             drawRoundRect(Brush.verticalGradient(listOf(pal.top, pal.bottom), startY = tl.y, endY = tl.y + sz.height), tl, sz, cr)
             drawRoundRect(pal.rim, tl + Offset(1.dp.toPx(), 1.dp.toPx()), Size(sz.width - 2.dp.toPx(), sz.height - 2.dp.toPx()), cr, style = Stroke(width = 1.6.dp.toPx()))
-            if (style != 2) {
+            if (style == 1) {
                 drawRoundRect(
                     Brush.verticalGradient(listOf(Color.White.al(0.26f * a), Color.Transparent), startY = tl.y, endY = tl.y + sz.height * 0.55f),
                     tl + Offset(sz.height * 0.25f, 2.dp.toPx()), Size(sz.width - sz.height * 0.5f, sz.height * 0.42f), CornerRadius(sz.height * 0.2f),
@@ -174,13 +182,11 @@ fun KeyPill(label: String, bit: Int, modifier: Modifier, interactive: Boolean, s
     ) { c, fs -> Text(label, color = c, fontWeight = FontWeight.ExtraBold, fontSize = fs.sp, letterSpacing = if (shoulder) 1.sp else 0.6.sp) }
 }
 
+/** Icon only (no text). */
 @Composable
 fun MenuPill(modifier: Modifier, interactive: Boolean, onOpen: () -> Unit) {
     PillButton(modifier, interactive, {}, onOpen) { c, fs ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Menu, null, tint = c, modifier = Modifier.size((fs * 1.5f).dp))
-            Text("  Menu", color = c, fontWeight = FontWeight.Bold, fontSize = fs.sp)
-        }
+        Icon(Icons.Filled.Menu, "Menu", tint = c, modifier = Modifier.size((fs * 1.8f).dp))
     }
 }
 
@@ -241,41 +247,37 @@ fun DPadView(modifier: Modifier, interactive: Boolean) {
     }
     Canvas(m) {
         val t = this.size.minDimension / 3f
-        val r = CornerRadius(t * 0.34f)
+        val rad = CornerRadius(t * 0.32f)
         val base = palette(1, false, style, a)
         val hot = palette(1, true, style, a)
-        fun armBrush(pressed: Boolean, y0: Float, y1: Float): Brush {
-            val p = if (pressed) hot else base
-            return Brush.verticalGradient(listOf(p.top, p.bottom), startY = y0, endY = y1)
+        // One cross-shaped piece (a union, so translucent fills don't double up where the arms meet).
+        val plus = Path.combine(
+            PathOperation.Union,
+            Path().apply { addRoundRect(RoundRect(0f, t, 3 * t, 2 * t, rad)) },
+            Path().apply { addRoundRect(RoundRect(t, 0f, 2 * t, 3 * t, rad)) },
+        )
+        if (style == 1) translate(0f, 2.5.dp.toPx()) { drawPath(plus, Color.Black.al(0.30f * a)) }
+        if (style == 0) drawPath(plus, Color.Black.al(0.28f * a), style = Stroke(width = 3.dp.toPx()))
+        drawPath(plus, Brush.verticalGradient(listOf(base.top, base.bottom), startY = 0f, endY = 3 * t))
+        // pressed directions light up inside the cross
+        clipPath(plus) {
+            val hl = hot.top
+            if (dirs and 1 != 0) drawRect(hl, Offset(1.5f * t, t), Size(1.5f * t, t))
+            if (dirs and 2 != 0) drawRect(hl, Offset(0f, t), Size(1.5f * t, t))
+            if (dirs and 4 != 0) drawRect(hl, Offset(t, 0f), Size(t, 1.5f * t))
+            if (dirs and 8 != 0) drawRect(hl, Offset(t, 1.5f * t), Size(t, 1.5f * t))
         }
-        fun arm(x: Float, y: Float, bit: Int) {
-            val pressed = dirs and bit != 0
-            val p = if (pressed) hot else base
-            drawRoundRect(armBrush(pressed, y, y + t), Offset(x, y), Size(t, t), r)
-            drawRoundRect(p.rim, Offset(x + 1.dp.toPx(), y + 1.dp.toPx()), Size(t - 2.dp.toPx(), t - 2.dp.toPx()), r, style = Stroke(width = 1.6.dp.toPx()))
-        }
-        // drop shadow of the whole cross
-        if (style != 2) {
-            val sh = Color.Black.al(0.30f * a)
-            val off = Offset(0f, 2.5.dp.toPx())
-            drawRoundRect(sh, Offset(t, 0f) + off, Size(t, 3 * t), r)
-            drawRoundRect(sh, Offset(0f, t) + off, Size(3 * t, t), r)
-        }
-        // centre block, then four arms
-        drawRoundRect(armBrush(false, t, 2 * t), Offset(t, t), Size(t, t), CornerRadius(t * 0.2f))
-        arm(2 * t, t, 1); arm(0f, t, 2); arm(t, 0f, 4); arm(t, 2 * t, 8)
-        // arrows
-        fun arrow(cx: Float, cy: Float, dx: Float, dy: Float, bit: Int) {
-            val s = t * 0.22f
+        drawPath(plus, base.rim, style = Stroke(width = 1.6.dp.toPx(), join = StrokeJoin.Round))
+        // centre ring + one chevron per direction
+        drawCircle(base.rim.al(0.55f), t * 0.58f, Offset(1.5f * t, 1.5f * t), style = Stroke(width = 1.dp.toPx()))
+        fun chevron(cx: Float, cy: Float, dx: Float, dy: Float, bit: Int) {
+            val s = t * 0.2f
             val p = Path()
-            if (dx != 0f) { p.moveTo(cx - dx * s, cy - s); p.lineTo(cx - dx * s, cy + s); p.lineTo(cx + dx * s, cy) }
-            else { p.moveTo(cx - s, cy - dy * s); p.lineTo(cx + s, cy - dy * s); p.lineTo(cx, cy + dy * s) }
-            p.close()
-            drawPath(p, (if (dirs and bit != 0) hot else base).label.al(0.85f))
+            if (dx != 0f) { p.moveTo(cx - dx * s * 0.5f, cy - s); p.lineTo(cx + dx * s * 0.5f, cy); p.lineTo(cx - dx * s * 0.5f, cy + s) }
+            else { p.moveTo(cx - s, cy - dy * s * 0.5f); p.lineTo(cx, cy + dy * s * 0.5f); p.lineTo(cx + s, cy - dy * s * 0.5f) }
+            drawPath(p, (if (dirs and bit != 0) hot else base).label.al(0.9f), style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        arrow(2.5f * t, 1.5f * t, 1f, 0f, 1); arrow(0.5f * t, 1.5f * t, -1f, 0f, 2)
-        arrow(1.5f * t, 0.5f * t, 0f, -1f, 4); arrow(1.5f * t, 2.5f * t, 0f, 1f, 8)
-        // centre dimple
-        drawCircle(Color.Black.al(0.25f * a), t * 0.22f, Offset(1.5f * t, 1.5f * t))
+        chevron(2.5f * t, 1.5f * t, 1f, 0f, 1); chevron(0.5f * t, 1.5f * t, -1f, 0f, 2)
+        chevron(1.5f * t, 0.5f * t, 0f, -1f, 4); chevron(1.5f * t, 2.5f * t, 0f, 1f, 8)
     }
 }

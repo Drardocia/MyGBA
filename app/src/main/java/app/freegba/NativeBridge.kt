@@ -10,8 +10,13 @@ object NativeBridge {
     external fun nativeUnload()
     external fun nativeReset()
     external fun nativeSetVolume(percent: Int)
-    /** Runs [frames] frames and fills [out] with ~1/60 s of stereo audio. Returns stereo frames written. */
+    /**
+     * Runs [frames] frames and fills [out] with ~1/60 s of stereo audio (always a steady amount, also while
+     * fast-forwarding). [audioMode]: 0 normal speed clips, 1 muted, 2 sped-up smooth. Returns stereo frames written.
+     */
     external fun nativeStep(frames: Int, keys: Int, out: ShortArray, audioMode: Int, skipRender: Boolean): Int
+    /** True when the picture from the last nativeStep differs from the one before it. */
+    external fun nativeFrameChanged(): Boolean
     external fun nativeCopyFrame(buf: ByteBuffer)
     external fun nativeSaveState(path: String): Boolean
     external fun nativeLoadState(path: String): Boolean

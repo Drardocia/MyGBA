@@ -1,6 +1,17 @@
-// Streaming WSOLA time-stretcher (pitch-preserving speed-up) for stereo int16 audio.
-// ratio = 1.0 -> unused (caller passes audio straight through)
-// ratio = 4.0 -> 4 seconds of input become 1 second of output, same pitch.
+// Streaming WSOLA-style time compressor for stereo int16 audio, used only while fast-forwarding.
+//
+// Every output segment is `hop + xfade` frames long: a short fade-in (xfade), a flat middle and a short
+// fade-out (xfade). Neighbouring segments overlap by `xfade` frames and their fades sum to exactly 1.
+// For each new segment the start point is nudged (+/- tol) to the place that best continues the previous
+// segment's waveform, which hides the joins.
+//
+// Two flavours are created in emu_core.cpp:
+//   smooth  : hop = xfade = 512  (classic WSOLA, music plays at N-times tempo, natural pitch)
+//   natural : hop = 4800, xfade = 480 (about 100 ms clips played at their NORMAL speed and pitch)
+//
+// The output is a queue that is primed with a little silence when the speed changes. pull() then always
+// returns exactly the number of frames asked for, so the caller can hand the audio device a perfectly
+// regular amount of sound every tick. That keeps the emulator's frame pacing even.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -9,14 +20,15 @@
 
 class TimeStretcher {
 public:
-    static constexpr int WIN = 1024;       // analysis/synthesis window (frames)
-    static constexpr int HOP = WIN / 2;    // synthesis hop (50% overlap, Hann sums to 1)
-    static constexpr int TOL = 256;        // +/- search range for best-matching segment
-
-    TimeStretcher() {
-        window_.resize(WIN);
-        for (int i = 0; i < WIN; i++)
-            window_[i] = 0.5f - 0.5f * (float) std::cos(2.0 * 3.14159265358979323846 * i / WIN);
+    TimeStretcher(int hop, int xfade, int tol) : hop_(hop), xf_(xfade), tol_(tol), seg_(hop + xfade) {
+        window_.resize((size_t) seg_);
+        const double halfPi = 1.57079632679489661923;
+        for (int i = 0; i < seg_; i++) {
+            double w = 1.0;
+            if (i < xf_) { double s = std::sin(halfPi * i / xf_); w = s * s; }
+            else if (i >= seg_ - xf_) { double c = std::cos(halfPi * (i - (seg_ - xf_)) / xf_); w = c * c; }
+            window_[(size_t) i] = (float) w;
+        }
         reset();
     }
 
@@ -25,48 +37,62 @@ public:
         if (std::fabs(r - ratio_) > 1e-6) { ratio_ = r; reset(); }
     }
 
+    // Drops everything and queues silence so the first pulls never run dry.
     void reset() {
         in_.clear(); out_.clear();
-        base_ = 0; nominal_ = 0.0; prevStart_ = -1;
-        ola_.assign((size_t) WIN * 2, 0.f);
+        base_ = 0; nominal_ = 0.0; prevStart_ = -1; underruns_ = 0;
+        acc_.assign((size_t) seg_ * 2, 0.f);
+        size_t prime = (size_t) ((seg_ + tol_) / ratio_) + 1700;
+        out_.assign(prime * 2, 0.f);
+        outHead_ = 0;
     }
 
-    // Append interleaved stereo int16 frames and synthesize whatever output is now possible.
+    // Append interleaved stereo int16 frames and synthesise whatever output is now possible.
     void push(const int16_t* stereo, int frames) {
         size_t old = in_.size();
         in_.resize(old + (size_t) frames * 2);
-        for (int i = 0; i < frames * 2; i++) in_[old + i] = stereo[i] * (1.0f / 32768.0f);
+        for (int i = 0; i < frames * 2; i++) in_[old + (size_t) i] = stereo[i] * (1.0f / 32768.0f);
         process();
     }
 
-    // Take up to maxFrames of finished output. Returns frames written.
-    int pull(int16_t* out, int maxFrames) {
-        int n = std::min<int>(maxFrames, (int) (out_.size() / 2));
+    // Always writes exactly `want` frames (silence if the queue ran dry). Returns frames that were real.
+    int pull(int16_t* out, int want) {
+        int have = (int) ((out_.size() - outHead_) / 2);
+        int n = std::min(want, have);
         for (int i = 0; i < n * 2; i++) {
-            float v = out_[i] * 32767.0f;
+            float v = out_[outHead_ + (size_t) i] * 32767.0f;
             out[i] = (int16_t) std::max(-32768.0f, std::min(32767.0f, v));
         }
-        out_.erase(out_.begin(), out_.begin() + (size_t) n * 2);
+        for (int i = n * 2; i < want * 2; i++) out[i] = 0;
+        if (n < want) underruns_++;
+        outHead_ += (size_t) n * 2;
+        if (outHead_ > 65536 && outHead_ * 2 > out_.size()) {   // compact now and then, not every call
+            out_.erase(out_.begin(), out_.begin() + (long) outHead_);
+            outHead_ = 0;
+        }
         return n;
     }
+
+    int underruns() const { return underruns_; }
+    int queued() const { return (int) ((out_.size() - outHead_) / 2); }
 
 private:
     void process() {
         for (;;) {
             int64_t nom = (int64_t) std::llround(nominal_);
-            int64_t lo = std::max<int64_t>(nom - TOL, base_);
-            int64_t hi = nom + TOL;
+            int64_t lo = std::max<int64_t>(nom - tol_, base_);
+            int64_t hi = nom + tol_;
             int64_t avail = base_ + (int64_t) (in_.size() / 2);
-            if (avail < hi + WIN) return;  // wait for more input
+            if (avail < hi + seg_) return;  // wait for more input
 
             int64_t best = std::min(std::max(nom, lo), hi);
             if (prevStart_ >= 0) {
-                // Pick the segment that best continues the previous one (waveform similarity).
-                int64_t ref = prevStart_ + HOP;
+                // Pick the start that best continues the tail of the previous segment.
+                int64_t ref = prevStart_ + hop_;
                 double bestScore = -1e30;
                 for (int64_t c = lo; c <= hi; c += 2) {
                     double dot = 0.0, en = 1e-9;
-                    for (int i = 0; i < HOP; i += 4) {
+                    for (int i = 0; i < xf_; i += 4) {
                         const float* a = &in_[(size_t) (ref - base_ + i) * 2];
                         const float* b = &in_[(size_t) (c - base_ + i) * 2];
                         float ma = a[0] + a[1], mb = b[0] + b[1];
@@ -79,19 +105,19 @@ private:
             }
 
             const float* seg = &in_[(size_t) (best - base_) * 2];
-            for (int i = 0; i < WIN; i++) {
-                float w = window_[i];
-                ola_[(size_t) i * 2] += seg[i * 2] * w;
-                ola_[(size_t) i * 2 + 1] += seg[i * 2 + 1] * w;
+            for (int i = 0; i < seg_; i++) {
+                float w = window_[(size_t) i];
+                acc_[(size_t) i * 2] += seg[i * 2] * w;
+                acc_[(size_t) i * 2 + 1] += seg[i * 2 + 1] * w;
             }
-            out_.insert(out_.end(), ola_.begin(), ola_.begin() + (long) HOP * 2);
-            std::copy(ola_.begin() + (long) HOP * 2, ola_.end(), ola_.begin());
-            std::fill(ola_.begin() + (long) HOP * 2, ola_.end(), 0.f);
+            out_.insert(out_.end(), acc_.begin(), acc_.begin() + (long) hop_ * 2);
+            std::copy(acc_.begin() + (long) hop_ * 2, acc_.end(), acc_.begin());
+            std::fill(acc_.begin() + (long) xf_ * 2, acc_.end(), 0.f);
 
             prevStart_ = best;
-            nominal_ += HOP * ratio_;
+            nominal_ += hop_ * ratio_;
 
-            int64_t keep = std::min<int64_t>(prevStart_, (int64_t) std::llround(nominal_) - TOL);
+            int64_t keep = std::min<int64_t>(prevStart_ + hop_, (int64_t) std::llround(nominal_) - tol_);
             if (keep > base_) {
                 size_t drop = (size_t) (keep - base_);
                 if (drop * 2 > in_.size()) drop = in_.size() / 2;
@@ -101,8 +127,11 @@ private:
         }
     }
 
+    int hop_, xf_, tol_, seg_;
     double ratio_ = 1.0;
-    std::vector<float> window_, in_, out_, ola_;
+    std::vector<float> window_, in_, out_, acc_;
+    size_t outHead_ = 0;
     int64_t base_ = 0, prevStart_ = -1;
     double nominal_ = 0.0;
+    int underruns_ = 0;
 };

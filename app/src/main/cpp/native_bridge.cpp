@@ -33,6 +33,10 @@ JNIEXPORT jint JNICALL Java_app_freegba_NativeBridge_nativeStep(JNIEnv* env, job
     return n;
 }
 
+JNIEXPORT jboolean JNICALL Java_app_freegba_NativeBridge_nativeFrameChanged(JNIEnv*, jobject) {
+    return emu::frameChanged() ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL Java_app_freegba_NativeBridge_nativeCopyFrame(JNIEnv* env, jobject, jobject buf) {
     void* dst = env->GetDirectBufferAddress(buf);
     if (!dst || env->GetDirectBufferCapacity(buf) < (jlong) (emu::W * emu::H * 4)) return;

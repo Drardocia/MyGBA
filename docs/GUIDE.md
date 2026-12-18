@@ -74,8 +74,8 @@ so it installs *over* the old one and keeps your saves.
 **Easier downloads (optional):** tag a release and the APK appears on the repo's **Releases** page, which you can
 open straight from your phone's browser:
 ```
-git tag v1.1.1
-git push origin v1.1.1
+git tag v1.2.1
+git push origin v1.2.1
 ```
 
 **Red cross on the build?** Open the failed run, click the failed step, and copy the last ~30 lines of red text.

@@ -6,7 +6,11 @@
 namespace emu {
 constexpr int W = 240, H = 160;
 constexpr int OUT_RATE = 48000;
-enum AudioMode { STRETCH = 0, MUTE_FF = 1, RAW = 2 };
+// What you hear while fast-forwarding.
+//  NATURAL: short clips of the sound at its normal speed and pitch (not sped up)
+//  MUTE_FF: silence
+//  SMOOTH : whole sound sped up with natural pitch
+enum AudioMode { NATURAL = 0, MUTE_FF = 1, SMOOTH = 2 };
 
 bool load(const char* romPath, const char* savePath, int idleMode);
 void unload();
@@ -18,6 +22,8 @@ void setVolume(int percent);
 // Returns stereo frames written (0..capFrames), or -1 if nothing is loaded.
 int step(int frames, int keys, int16_t* out, int capFrames, int audioMode, bool skipRender);
 
+// True if the last step() produced a picture different from the one before (lets the UI skip redundant draws).
+bool frameChanged();
 void copyFrame(uint8_t* dst);  // 240*160*4 bytes RGBA, safe from any thread
 bool saveState(const char* path);
 bool loadState(const char* path);

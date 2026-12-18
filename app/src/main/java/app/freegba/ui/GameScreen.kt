@@ -25,6 +25,8 @@ fun GlSurface(modifier: Modifier) {
     AndroidView(
         modifier = modifier,
         factory = { c -> GbaGlView(c).also { Engine.glView = it } },
+        // Re-runs when the "Video quality" setting changes (it reads the setting's state).
+        update = { it.applyQuality() },
         onRelease = { if (Engine.glView === it) Engine.glView = null },
     )
 }

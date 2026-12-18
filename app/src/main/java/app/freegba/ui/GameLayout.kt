@@ -56,7 +56,8 @@ fun GameLayout(
             val alwaysVisible = el == El.SCREEN || el == El.MENU || el == El.FF
             if (!showPad && !alwaysVisible) return@forEach
 
-            val p = places.getValue(el)
+            // The screen is never wider than the play area and always stays fully inside it.
+            val p = places.getValue(el).let { if (el == El.SCREEN) LayoutStore.clamp(el, it.copy(s = it.s.coerceAtMost(1f)), cw, ch) else it }
             val w: Dp
             val h: Dp
             if (el == El.SCREEN) {
@@ -73,17 +74,23 @@ fun GameLayout(
                 mod = mod
                     .pointerInput(el) { detectTapGestures(onTap = { onSelect(el) }) }
                     .pointerInput(el, land, wPx, hPx) {
+                        // Track the finger separately from the (snapped, clamped) position so snapping never makes it sticky.
+                        var rx = 0f
+                        var ry = 0f
                         detectDragGestures(
-                            onDragStart = { onSelect(el) },
+                            onDragStart = {
+                                onSelect(el)
+                                val c = LayoutStore.get(land, cw, ch).getValue(el)
+                                rx = c.x; ry = c.y
+                            },
                             onDragEnd = { LayoutStore.persist(land) },
                             onDragCancel = { LayoutStore.persist(land) },
                         ) { change, drag ->
                             change.consume()
+                            rx = (rx + drag.x / wPx).coerceIn(0f, 1f)
+                            ry = (ry + drag.y / hPx).coerceIn(0f, 1f)
                             val cur = LayoutStore.get(land, cw, ch).getValue(el)
-                            LayoutStore.update(
-                                land, cw, ch, el,
-                                cur.copy(x = (cur.x + drag.x / wPx).coerceIn(0f, 1f), y = (cur.y + drag.y / hPx).coerceIn(0f, 1f)),
-                            )
+                            LayoutStore.update(land, cw, ch, el, LayoutStore.clamp(el, cur.copy(x = LayoutStore.snapX(rx), y = ry), cw, ch))
                         }
                     }
                 if (selected == el) mod = mod.border(2.dp, Teal, RoundedCornerShape(14.dp))

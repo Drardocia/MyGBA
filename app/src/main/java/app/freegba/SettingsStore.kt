@@ -49,18 +49,19 @@ object Settings {
     val scaleMode = Pref("v_scale2", 0)           // 0 fill the screen area (use Layouts to stretch), 1 integer scaling
     val smooth = Pref("v_smooth", false)          // false = sharp pixels, true = bilinear
     val showFps = Pref("v_fps", false)
+    val videoQuality = Pref("v_quality", 100)     // % of the screen's pixels we draw (100 = full, lower = softer + less battery)
     // Audio
     val volume = Pref("a_volume", 100)            // percent
     val mute = Pref("a_mute", false)
     val latencyMs = Pref("a_latency", 100)
-    val ffAudio = Pref("a_ff", 0)                 // 0 pitch-preserved, 1 muted while fast-forwarding
+    val ffAudio = Pref("a_ff", 0)                 // 0 normal-speed sound, 1 muted, 2 sped-up (smooth) while fast-forwarding
     // Input
     val haptics = Pref("i_haptics", true)
     val keyMap: Map<Action, Pref<Int>> = Action.values().associateWith { Pref("k_${it.name}", it.defaultKey) }
     // Layouts
     val showControls = Pref("l_show", true)
     val controlAlpha = Pref("l_alpha2", 0.8f)
-    val buttonStyle = Pref("l_style", 0)          // 0 glass, 1 classic GBA, 2 minimal outline
+    val buttonStyle = Pref("l_style", 0)          // 0 flat (MyBoy-like), 1 classic GBA, 2 minimal outline
     val layoutPortrait = Pref("lay_p", "")        // JSON, edited in the layout editor
     val layoutLandscape = Pref("lay_l", "")
     // Misc
@@ -78,7 +79,7 @@ object Settings {
     val recentJson = Pref("lib_recent", "{}")
 
     private val all: List<Pref<*>> = listOf(
-        scaleMode, smooth, showFps, volume, mute, latencyMs, ffAudio, haptics,
+        scaleMode, smooth, showFps, videoQuality, volume, mute, latencyMs, ffAudio, haptics,
         showControls, controlAlpha, buttonStyle, layoutPortrait, layoutLandscape,
         autoSave, autoLoad, keepScreenOn, ffSpeed, ffHold, idleMode, skipRenderFF, allowOpposing,
         romFolder, recentJson,

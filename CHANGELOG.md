@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.2
+- **Fast-forward audio:** the sound no longer sounds sped up. The new default, "Normal speed", plays the game's
+  sound at its real pitch and tempo in short clips while the game runs faster. "Sped up" (the old smooth mode) and
+  "Muted" are still available in Settings > Audio.
+- **Smooth fast-forward:** the old code handed the audio device uneven chunks (512 / 1024 frames in turns), so some
+  frames lasted half as long as others and the picture looked blurry and juddery. Every tick now delivers exactly one
+  steady slice of audio, so frames are evenly paced. Verified with the automated audio test (`tools/audio_test`).
+- **Settings redesign:** side-by-side categories on tablets and in landscape, segmented selectors, value badges,
+  cleaner sections. New **Remove** button for the ROM folder, and a list of added games with a remove button each
+  (saves and save states are kept).
+- **Buttons:** new default "Flat" style, soft translucent grey with a thin rim, like MyBoy!. Classic GBA and Outline
+  are still there. The D-pad is one cross-shaped piece with arrows.
+- **Video quality** (Settings > Video): 100 / 75 / 50 / 35 / 25 % of the screen's pixels. Lower = softer handheld look
+  and less battery. The "Sharp" filter now keeps every pixel the same width at any zoom, so scrolling doesn't shimmer.
+- **Menu button** is icon only.
+- **Layout editor:** the screen can no longer leave the play area, snaps to the middle line (shown as a guide), stays
+  centred while you change its width, and there is a Center button. Width is capped at the full width.
+- **Battery:** the GPU only draws when the picture actually changes, no depth buffer, 60 Hz hint for 120 Hz phones,
+  muted fast-forward skips audio processing, fewer pixels at lower video quality.
+
 ## 1.1
 - **Fixed: no sound.** The emulator core's master volume was never initialised and stayed at 0. Verified with an
   automated test: before = silence, after = clean 440 Hz tone at 1x/2x/4x/8x/16x.

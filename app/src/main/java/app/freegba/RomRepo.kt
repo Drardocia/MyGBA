@@ -55,9 +55,28 @@ object RomRepo {
         rescan()
     }
 
+    /** "Remove folder": stop listing it. Never touches the games in it, nor any saves or save states. */
     fun forgetFolder() {
+        val old = Settings.romFolder.value
+        if (old.isNotBlank()) {
+            try {
+                ctx.contentResolver.releasePersistableUriPermission(Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (e: Exception) { /* it may not have been persisted: nothing to release */ }
+        }
         Settings.romFolder.set("")
+        // Cached copies of folder games are just copies: free the space (but never the game being played).
+        Engine.romsDir.listFiles()?.forEach { if (it.name != Engine.gameId + ".gba") it.delete() }
         rescanLocalOnly()
+    }
+
+    /** Deletes a game that was added with "Open a single file". Saves and save states are kept. */
+    fun removeImported(rom: Rom): Boolean {
+        if (rom.uri != null) return false                              // folder games live in the user's folder
+        if (Engine.loaded && Engine.gameId == rom.id) return false     // not while it is running
+        val f = rom.localPath?.let { File(it) } ?: return false
+        val ok = !f.exists() || f.delete()
+        if (ok) { roms.remove(rom); saveCache() }
+        return ok
     }
 
     private fun localOnly(): List<Rom> =
@@ -78,6 +97,7 @@ object RomRepo {
             val found = try { scan(Uri.parse(folder)) } catch (e: Exception) { emptyList() }
             val merged = (found + localOnly()).distinctBy { it.name.lowercase() }
             main.post {
+                if (Settings.romFolder.value != folder) { scanning = false; return@post }   // folder was removed/changed meanwhile
                 // If the folder can't be read any more, keep showing what we had instead of wiping the list.
                 if (found.isNotEmpty() || roms.isEmpty()) { roms.clear(); roms.addAll(merged); saveCache() }
                 scanning = false

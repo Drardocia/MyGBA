@@ -3,6 +3,7 @@ package app.freegba
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,10 +36,38 @@ object LayoutStore {
         El.A, El.B -> 68f to 68f
         El.L, El.R -> 104f to 44f
         El.SELECT, El.START -> 86f to 34f
-        El.MENU -> 72f to 38f
+        El.MENU -> 52f to 38f      // icon only
         El.FF -> 82f to 38f
         El.SCREEN -> 240f to 160f
     }
+
+    /** Within this distance (fraction of the width) of the middle, an element snaps to the exact middle. */
+    const val SNAP = 0.03f
+
+    /** Half the element's width and height as fractions of the play area (cw, ch are in dp). */
+    fun half(el: El, p: Place, cw: Float, ch: Float): Pair<Float, Float> {
+        val w: Float
+        val h: Float
+        if (el == El.SCREEN) {
+            w = cw * p.s
+            h = w * (2f / 3f) * p.sy
+        } else {
+            val b = baseSize(el)
+            w = b.first * p.s
+            h = b.second * p.s
+        }
+        return (w / cw / 2f) to (h / ch / 2f)
+    }
+
+    /** Keeps an element fully inside the play area (centred on an axis where it is bigger than the area). */
+    fun clamp(el: El, p: Place, cw: Float, ch: Float): Place {
+        val (hx, hy) = half(el, p, cw, ch)
+        val x = if (hx >= 0.5f) 0.5f else p.x.coerceIn(hx, 1f - hx)
+        val y = if (hy >= 0.5f) 0.5f else p.y.coerceIn(hy, 1f - hy)
+        return p.copy(x = x, y = y)
+    }
+
+    fun snapX(x: Float): Float = if (abs(x - 0.5f) < SNAP) 0.5f else x
 
     fun defaults(land: Boolean, cw: Float, ch: Float): Map<El, Place> {
         if (!land) {

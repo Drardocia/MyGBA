@@ -23,8 +23,9 @@ import kotlin.concurrent.withLock
 
 /**
  * Owns the emulation thread. The AudioTrack's blocking write is the clock, so video and game speed
- * follow the audio. At Nx fast-forward the core runs N frames per tick and the native time-stretcher
- * squeezes the N frames of audio into one tick of normal-pitch audio.
+ * follow the audio. At Nx fast-forward the core runs N frames per tick and the native code hands back
+ * exactly one tick (~1/60 s) of audio every time, so every tick lasts the same time and the picture
+ * stays evenly paced (uneven ticks were what made fast-forward look blurry).
  *
  * Battery: while paused (menu / app in background) the thread sleeps on a lock (no polling) and the
  * audio device is released completely.
@@ -265,7 +266,8 @@ object Engine {
                 val n = speedN
                 val got = NativeBridge.nativeStep(n, keys, out, Settings.ffAudio.value, Settings.skipRenderFF.value)
                 if (got < 0) { Thread.sleep(50); continue }
-                glView?.requestRender()
+                // Only ask the GPU to draw when the picture actually changed (static screens cost nothing).
+                if (NativeBridge.nativeFrameChanged()) glView?.requestRender()
                 emulated += n
 
                 val t = track
@@ -273,7 +275,7 @@ object Engine {
                     if (got > 0) {
                         val w = t.write(out, 0, got * 2, AudioTrack.WRITE_BLOCKING)
                         if (w < 0) releaseTrack()   // device went away: rebuild next tick
-                    }
+                    } else Thread.sleep(2)          // never spin: the audio clock is what paces the game
                 } else {
                     Thread.sleep(16)                // no audio device: coarse timer keeps the speed sane
                 }
