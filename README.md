@@ -7,7 +7,7 @@ Plan: `docs/PLAN.md`. Beginner setup, signing key and updates: **`docs/GUIDE.md`
 - **Load**: pick your ROM folder once and every `.gba` in it is listed (search, recents, continue-playing card); or open a single file. No storage permission needed.
 - **Save**: in-game (battery) saves are automatic; save-state to 9 slots; optional auto-save/auto-load on exit/start.
 - **Fast-forward**: 2x / 4x / 8x / 16x, toggle or hold, on-screen button, menu, or controller hotkey.
-- **Audio unaffected by fast-forward**: by default the sound plays at its normal pitch AND tempo (short clips), so it
+- **Audio unaffected by fast-forward**: by default the sound plays at its normal pitch AND tempo (0.75 s clips), so it
   never sounds sped up. Settings > Audio can also play it sped up with natural pitch, or mute it. Every tick delivers
   a steady amount of audio, which keeps fast-forward evenly paced. Tested by `tools/audio_test`.
 - **Cheats**: add/edit/delete/toggle, GameShark, Action Replay, CodeBreaker, VBA (auto-detected), saved per game.

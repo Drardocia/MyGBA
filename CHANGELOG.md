@@ -2,7 +2,8 @@
 
 ## 1.2
 - **Fast-forward audio:** the sound no longer sounds sped up. The new default, "Normal speed", plays the game's
-  sound at its real pitch and tempo in short clips while the game runs faster. "Sped up" (the old smooth mode) and
+  sound at its real pitch and tempo in 0.75-second clips (skipping ahead between them) while the game runs faster.
+  Tested: at 4x a 4 Hz rhythm stays 4 Hz (a sped-up sound would be 16 Hz). "Sped up" (the old smooth mode) and
   "Muted" are still available in Settings > Audio.
 - **Smooth fast-forward:** the old code handed the audio device uneven chunks (512 / 1024 frames in turns), so some
   frames lasted half as long as others and the picture looked blurry and juddery. Every tick now delivers exactly one

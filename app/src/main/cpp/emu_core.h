@@ -7,7 +7,7 @@ namespace emu {
 constexpr int W = 240, H = 160;
 constexpr int OUT_RATE = 48000;
 // What you hear while fast-forwarding.
-//  NATURAL: short clips of the sound at its normal speed and pitch (not sped up)
+//  NATURAL: ~0.75 s clips of the sound at its normal speed and pitch (not sped up)
 //  MUTE_FF: silence
 //  SMOOTH : whole sound sped up with natural pitch
 enum AudioMode { NATURAL = 0, MUTE_FF = 1, SMOOTH = 2 };

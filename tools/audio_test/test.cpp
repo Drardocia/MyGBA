@@ -65,10 +65,10 @@ int main() {
     emu::step(1, 0, out, 32768, emu::NATURAL, false);   // still fine after loadState
     emu::unload();
 
-    // ---- Part 2: tempo. 440 Hz carrier, amplitude-modulated (natural: 20 Hz, smooth: 5 Hz) ----
+    // ---- Part 2: tempo. 440 Hz carrier, amplitude-modulated (natural: 4 Hz, smooth: 5 Hz) ----
     for (int mode = 0; mode < 2; mode++) {
-        const int speed = 4; const double sr = 48000.0; const double modHz = mode == 0 ? 20.0 : 5.0;
-        TimeStretcher ts = mode == 0 ? TimeStretcher(4800, 480, 480) : TimeStretcher(512, 512, 256);
+        const int speed = 4; const double sr = 48000.0; const double modHz = mode == 0 ? 4.0 : 5.0;
+        TimeStretcher ts = mode == 0 ? TimeStretcher(NATURAL_HOP, NATURAL_XFADE, NATURAL_TOL) : TimeStretcher(SMOOTH_HOP, SMOOTH_XFADE, SMOOTH_TOL);
         ts.setRatio(speed);
         std::vector<int16_t> in(803 * speed * 2), o(803 * 2), all; double ph = 0; long pos = 0;
         for (int t = 0; t < 400; t++) {
@@ -85,8 +85,8 @@ int main() {
         for (size_t i = 1; i < e.size(); i++) if (e[i-1] < thr && e[i] >= thr) rises++;
         double hz = rises / (e.size() * 0.001);
         // natural: ~20 Hz (original tempo, clips). smooth: ~80 Hz (4x tempo).
-        bool good = mode == 0 ? (hz > 14 && hz < 27) : (hz > 16 && hz < 25);   // smooth: 5 Hz x 4 = 20 Hz
-        printf("tempo test %-7s 4x: modulation %.1f Hz (natural: original 20 | smooth: original 5, 4x-sped = 20)  underruns %d  %s\n", names[mode == 0 ? 0 : 2], hz, ts.underruns(), good && ts.underruns() == 0 ? "OK" : "<-- PROBLEM");
+        bool good = mode == 0 ? (hz > 3.0 && hz < 5.5) : (hz > 16 && hz < 25);   // natural stays ~4 Hz (a 4x-sped sound would be 16 Hz); smooth: 5 x 4 = 20 Hz
+        printf("tempo test %-7s 4x: modulation %.1f Hz (natural: original 4, 4x-sped would be 16 | smooth: original 5, 4x-sped = 20)  underruns %d  %s\n", names[mode == 0 ? 0 : 2], hz, ts.underruns(), good && ts.underruns() == 0 ? "OK" : "<-- PROBLEM");
         if (!good || ts.underruns()) ok = 0;
     }
     puts(ok ? "ALL AUDIO TESTS PASSED" : "AUDIO TESTS FAILED");

@@ -311,7 +311,7 @@ private fun AudioPage() {
     Section("Fast-forward") {
         ChoiceRow(
             "Fast-forward sound", Settings.ffAudio, listOf(0 to "Normal speed", 1 to "Muted", 2 to "Sped up"),
-            "Normal speed plays the game's sound at its real pitch and tempo in short clips, so it never sounds sped up. Sped up plays all of it faster, with natural pitch.",
+            "Normal speed plays the game's sound at its real pitch and tempo, in clips of about 3/4 of a second, and skips ahead between them, so it sounds like you didn't fast-forward. Sped up plays all of it faster, with natural pitch.",
         )
     }
     Section("Performance") {

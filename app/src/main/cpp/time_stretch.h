@@ -7,7 +7,14 @@
 //
 // Two flavours are created in emu_core.cpp:
 //   smooth  : hop = xfade = 512  (classic WSOLA, music plays at N-times tempo, natural pitch)
-//   natural : hop = 4800, xfade = 480 (about 100 ms clips played at their NORMAL speed and pitch)
+//   natural : hop = 36000, xfade = 1440 (0.75 s clips played at their NORMAL speed and pitch)
+//
+// The maths of "natural": at N-times speed the game makes N seconds of sound per real second. Reading it at
+// 1x (normal tempo) uses 1/N of it, so we play one clip of `hop` frames, then jump ahead by hop*N frames to
+// where the game is by then, and play the next clip. Long clips matter: 100 ms clips are too short for the ear
+// to recognise the music's tempo (it sounds like a fast blur), 0.75 s clips sound like the real thing.
+//
+// Neither class constant below is magic: tune NATURAL_HOP for longer/shorter clips.
 //
 // The output is a queue that is primed with a little silence when the speed changes. pull() then always
 // returns exactly the number of frames asked for, so the caller can hand the audio device a perfectly
@@ -17,6 +24,9 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+
+constexpr int SMOOTH_HOP = 512, SMOOTH_XFADE = 512, SMOOTH_TOL = 256;
+constexpr int NATURAL_HOP = 36000, NATURAL_XFADE = 1440, NATURAL_TOL = 480;
 
 class TimeStretcher {
 public:

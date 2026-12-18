@@ -26,8 +26,8 @@ struct State {
     std::vector<uint32_t> video = std::vector<uint32_t>(W * H);
     std::vector<uint32_t> front = std::vector<uint32_t>(W * H);
     std::mutex frameMutex;
-    TimeStretcher smooth{512, 512, 256};   // sped-up, natural pitch
-    TimeStretcher natural{4800, 480, 480}; // ~100 ms clips at normal speed
+    TimeStretcher smooth{SMOOTH_HOP, SMOOTH_XFADE, SMOOTH_TOL};      // sped-up, natural pitch
+    TimeStretcher natural{NATURAL_HOP, NATURAL_XFADE, NATURAL_TOL};  // 0.75 s clips at normal speed
     std::vector<int16_t> raw, tmp, result;
     int volume = 100;
     int lastFrameskip = -1;
